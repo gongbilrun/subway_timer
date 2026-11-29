@@ -1,0 +1,1586 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>실시간 열차 위치 기반 도착 타이머 & 길찾기</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+        * { font-family: 'Pretendard', sans-serif; }
+        .autocomplete-dropdown {
+            max-height: 240px;
+            overflow-y: auto;
+            scrollbar-width: thin;
+        }
+        .autocomplete-dropdown::-webkit-scrollbar { width: 4px; }
+        .autocomplete-dropdown::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 9999px; }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen py-4 px-3">
+    <div class="max-w-md mx-auto bg-white rounded-3xl shadow-lg overflow-hidden border border-slate-200/80">
+
+        <!-- 1. 상단 출발역 ↔ 도착역 입력 헤더 -->
+        <div class="p-3.5 bg-white border-b border-slate-100 relative">
+            <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl px-3 py-2">
+                <div class="flex items-center gap-1.5 flex-1 min-w-0 relative">
+                    <i class="fa-solid fa-location-arrow text-emerald-500 text-xs shrink-0"></i>
+                    <input type="text" id="startInput" value="백마" placeholder="출발역" autocomplete="off"
+                           class="w-full text-sm font-bold text-slate-800 bg-transparent outline-none truncate">
+                    <div id="startDropdown" class="autocomplete-dropdown hidden fixed sm:absolute left-0 top-10 w-64 bg-white border border-slate-200 rounded-xl shadow-2xl z-50 divide-y divide-slate-100"></div>
+                </div>
+
+                <button type="button" onclick="swapStations()" title="출발/도착 맞바꾸기"
+                        class="w-7 h-7 rounded-full bg-white border border-slate-200 text-slate-400 hover:text-emerald-600 flex items-center justify-center shrink-0 transition active:scale-90">
+                    <i class="fa-solid fa-right-left text-[11px]"></i>
+                </button>
+
+                <div class="flex items-center gap-1.5 flex-1 min-w-0 relative">
+                    <i class="fa-solid fa-location-dot text-rose-500 text-xs shrink-0"></i>
+                    <input type="text" id="destInput" value="숭실대입구" placeholder="도착역" autocomplete="off"
+                           class="w-full text-sm font-bold text-slate-800 bg-transparent outline-none truncate">
+                    <div id="destDropdown" class="autocomplete-dropdown hidden fixed sm:absolute right-0 top-10 w-64 bg-white border border-slate-200 rounded-xl shadow-2xl z-50 divide-y divide-slate-100"></div>
+                </div>
+
+                <button type="button" onclick="searchRoutesAndTrains()"
+                        class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0 transition">
+                    조회
+                </button>
+            </div>
+        </div>
+
+        <!-- 2. 실시간 열차 후보 전환 (< 이전 열차 / > 다음 열차) -->
+        <div class="px-4 py-3 bg-white border-b border-slate-100 flex items-center justify-between">
+            <button type="button" onclick="shiftLiveTrainIndex(-1)" title="앞선 실시간 열차"
+                    class="w-9 h-9 rounded-full border border-slate-200 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-600 flex items-center justify-center transition shadow-2xs cursor-pointer">
+                <i class="fa-solid fa-chevron-left text-xs"></i>
+            </button>
+
+            <div class="text-center min-w-0 px-2">
+                <div class="flex items-center justify-center gap-1.5">
+                    <span id="headerDepartureText" class="text-[15px] font-extrabold text-slate-900 tracking-tight font-mono">
+                        --:--:-- 탑승 예정
+                    </span>
+                </div>
+                <div class="mt-0.5 flex items-center justify-center gap-1.5 flex-wrap">
+                    <span id="trainCandidateBadge" class="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                        실시간 열차 확인 중
+                    </span>
+                    <button type="button" id="resetNowBtn" onclick="resetLiveTrainIndex()"
+                            class="hidden text-[10px] font-bold text-indigo-600 underline hover:text-indigo-800">
+                        가장 빠른 열차로
+                    </button>
+                </div>
+            </div>
+
+            <button type="button" onclick="shiftLiveTrainIndex(1)" title="뒤따르는 실시간 열차"
+                    class="w-9 h-9 rounded-full border border-slate-200 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-600 flex items-center justify-center transition shadow-2xs cursor-pointer">
+                <i class="fa-solid fa-chevron-right text-xs"></i>
+            </button>
+        </div>
+
+        <!-- 3. 경로 옵션 칩 -->
+        <div class="px-4 pt-3 pb-2 bg-white flex items-center gap-2 overflow-x-auto" id="routeFilterChips"></div>
+
+        <!-- 4. 실시간 위치 & 초 단위 도착 카운트다운 카드 -->
+        <div id="summarySection" class="px-4 pt-2 pb-4 bg-white border-b border-slate-100 hidden space-y-3">
+            <div class="bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white rounded-2xl p-4 shadow-md">
+                <div class="flex items-center justify-between text-[11px] text-slate-300 font-semibold mb-2">
+                    <span class="flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                        <span id="cardLineBadge" class="px-2 py-0.5 rounded text-white font-black text-[10px]">-</span>
+                        <span id="cardTrainHeading" class="text-yellow-300 font-extrabold">-</span>
+                    </span>
+                    <button type="button" onclick="manualRefresh()" class="text-indigo-300 hover:text-white flex items-center gap-1 font-bold cursor-pointer">
+                        <i id="refreshSpin" class="fa-solid fa-rotate-right text-[10px]"></i>
+                        <span id="pollCountdownLabel">60초 뒤 갱신</span>
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5 mt-2">
+                    <div class="bg-white/10 rounded-xl p-2.5">
+                        <div class="text-[10px] text-slate-300 font-medium">승강장 도착까지</div>
+                        <div id="boardRemainSecText" class="text-lg font-black text-yellow-300 font-mono mt-0.5">--분 --초</div>
+                        <div class="text-[11px] text-slate-200 font-mono mt-0.5">
+                            도착 <span id="boardClockText" class="font-bold">--:--:--</span>
+                        </div>
+                    </div>
+
+                    <div class="bg-white/10 rounded-xl p-2.5">
+                        <div class="text-[10px] text-slate-300 font-medium">실시간 열차 위치</div>
+                        <div id="liveTrainLocText" class="text-sm font-extrabold text-emerald-300 mt-1 leading-snug">
+                            조회 중...
+                        </div>
+                        <div id="liveTrainMsgText" class="text-[10px] text-slate-300 mt-0.5 truncate">
+                            -
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between">
+                    <div>
+                        <div class="text-[10px] text-emerald-200 font-semibold">최종 목적지 도착 예정 시각</div>
+                        <div id="finalArrivalClockText" class="text-xl font-black text-white font-mono">--:--:--</div>
+                    </div>
+                    <div class="text-right">
+                        <div id="totalDurationBig" class="text-sm font-extrabold text-emerald-300">-</div>
+                        <div id="finalRemainSecText" class="text-xs font-bold font-mono text-white mt-0.5">지금으로부터 --분 --초</div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="summarySubText" class="text-xs text-slate-500 font-medium">-</div>
+            <div id="segmentProgressBar"></div>
+            <div id="delayRiskBox" class="hidden"></div>
+        </div>
+
+        <!-- 5. 상세 세로 타임라인 -->
+        <div id="timelineContainer" class="p-4 bg-white space-y-0"></div>
+
+    </div>
+
+    <!-- 역별 실시간 열차 상세 모달 -->
+    <div id="scheduleModal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-3" onclick="closeModalOnBackdrop(event)">
+        <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl max-h-[80vh] flex flex-col">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div>
+                    <span id="modalLineBadge" class="px-2 py-0.5 rounded text-white text-[11px] font-bold mr-1">노선</span>
+                    <span id="modalTitle" class="text-base font-black text-slate-900">역 실시간 열차</span>
+                </div>
+                <button type="button" onclick="closeScheduleModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark text-sm"></i>
+                </button>
+            </div>
+            <div id="modalSubtitle" class="text-xs text-slate-500 mt-2 mb-3"></div>
+            <div id="modalBody" class="overflow-y-auto space-y-2 pr-1 text-xs"></div>
+        </div>
+    </div>
+
+    <script>
+        const SEOUL_API_KEY = "6c67546d4172686b38347542595741";
+        const POLL_INTERVAL_SEC = 60;
+        const TRAIN_CACHE_TTL_MS = 30000;
+        const stationTrainCache = new Map();
+
+        const SUBWAY_ID_MAP = {
+            '1001': '1호선', '1002': '2호선', '1003': '3호선', '1004': '4호선',
+            '1005': '5호선', '1006': '6호선', '1007': '7호선', '1008': '8호선',
+            '1009': '9호선', '1063': '경의중앙선', '1065': '공항철도', '1067': '경춘선',
+            '1075': '수인분당선', '1077': '신분당선', '1092': '우이신설선',
+            '1081': '경강선'
+        };
+
+        const SUPPORTED_LINES = new Set(Object.values(SUBWAY_ID_MAP));
+
+        const LINE_COLORS = {
+            '1호선': { bg: '#0052A4', short: '1' }, '2호선': { bg: '#00A84D', short: '2' },
+            '3호선': { bg: '#EF7C1C', short: '3' }, '4호선': { bg: '#00A5DE', short: '4' },
+            '5호선': { bg: '#996CAC', short: '5' }, '6호선': { bg: '#CD7C2F', short: '6' },
+            '7호선': { bg: '#747F00', short: '7' }, '8호선': { bg: '#E6186C', short: '8' },
+            '9호선': { bg: '#BDB092', short: '9' }, '경의중앙선': { bg: '#77C4A3', short: '경' },
+            '수인분당선': { bg: '#F5A200', short: '수' }, '신분당선': { bg: '#D4003B', short: '신' },
+            '공항철도': { bg: '#0090D2', short: '공' },
+            '경춘선': { bg: '#178C72', short: '춘' }, '경강선': { bg: '#003DA5', short: '강' },
+            '우이신설선': { bg: '#B0CE18', short: '우' }
+        };
+
+        const TRANSFER_WALK_SEC = {
+            '금정|1호선|4호선': 50, '복정|8호선|수인분당선': 70, '충무로|3호선|4호선': 90,
+            '까치산|2호선|5호선': 90, '동대문역사문화공원|2호선|4호선': 100, '수서|3호선|수인분당선': 110,
+            '옥수|3호선|경의중앙선': 120, '이촌|4호선|경의중앙선': 130, '대곡|3호선|경의중앙선': 150,
+            '신도림|1호선|2호선': 150, '사당|2호선|4호선': 190, '오금|3호선|5호선': 160,
+            '올림픽공원|5호선|9호선': 210, '천호|5호선|8호선': 180, '군자|5호선|7호선': 150,
+            '총신대입구(이수)|4호선|7호선': 210, '건대입구|2호선|7호선': 210, '교대|2호선|3호선': 200,
+            '선릉|2호선|수인분당선': 180, '강남|2호선|신분당선': 220, '양재|3호선|신분당선': 210,
+            '용산|1호선|경의중앙선': 180, '왕십리|2호선|5호선': 180, '왕십리|2호선|경의중앙선': 210,
+            '왕십리|2호선|수인분당선': 210, '서울역|1호선|4호선': 270, '서울역|1호선|공항철도': 390,
+            '서울역|4호선|공항철도': 390, '서울역|1호선|경의중앙선': 240, '서울역|4호선|경의중앙선': 270,
+            '홍대입구|2호선|공항철도': 360, '홍대입구|2호선|경의중앙선': 360,
+            '디지털미디어시티|6호선|공항철도': 390, '디지털미디어시티|6호선|경의중앙선': 390,
+            '공덕|5호선|6호선': 210, '공덕|5호선|공항철도': 300, '고속터미널|3호선|7호선': 240,
+            '고속터미널|3호선|9호선': 390, '고속터미널|7호선|9호선': 360, '종로3가|1호선|5호선': 390,
+            '여의도|5호선|9호선': 300, '노량진|1호선|9호선': 330, '김포공항|5호선|9호선': 180
+        };
+
+        const LINE_TRANSFER_WAIT_SEC = {
+            '1호선': 120, '2호선': 75, '3호선': 90, '4호선': 90,
+            '5호선': 110, '6호선': 110, '7호선': 95, '8호선': 105,
+            '9호선': 90, '경의중앙선': 180, '수인분당선': 130, '신분당선': 110,
+            '공항철도': 130, '경춘선': 210, '경강선': 240, '우이신설선': 100
+        };
+
+        function getLineTransferBufferSec(line) {
+            return LINE_TRANSFER_WAIT_SEC[line] ?? 110;
+        }
+
+        function getTransferWalkSeconds(station, lineA, lineB) {
+            if (!lineA || !lineB || lineA === lineB) return 0;
+            return TRANSFER_WALK_SEC[`${station}|${lineA}|${lineB}`] ?? TRANSFER_WALK_SEC[`${station}|${lineB}|${lineA}`] ?? 210;
+        }
+
+        function formatWalkDurationText(sec) {
+            const m = Math.floor(sec / 60);
+            const s = sec % 60;
+            return s === 0 ? `약 ${m}분` : `약 ${m}분 ${s}초`;
+        }
+
+        // ── 노선 원자료 ─────────────────────────────────────────────
+        // 이름이 같지만 다른 역(예: 5호선 양평 / 경의중앙선 양평)은 괄호로 구분한다.
+        const RAW_LINES = {
+            '1호선': ["연천","전곡","청산","소요산","동두천","보산","동두천중앙","지행","덕정","덕계","양주","녹양","가능","의정부","회룡","망월사","도봉산","도봉","방학","창동","녹천","월계","광운대","석계","신이문","외대앞","회기","청량리","제기동","신설동","동묘앞","동대문","종로5가","종로3가","종각","시청","서울역","남영","용산","노량진","대방","신길","영등포","신도림","구로","가산디지털단지","독산","금천구청","석수","관악","안양","명학","금정","군포","당정","의왕","성균관대","화서","수원","세류","병점","세마","오산대","오산","진위","송탄","서정리","평택지제","평택","성환","직산","두정","천안","봉명","쌍용","아산","탕정","배방","온양온천","신창"],
+            '1호선(경인)': ["구로","구일","개봉","오류동","온수","역곡","소사","부천","중동","송내","부개","부평","백운","동암","간석","주안","도화","제물포","도원","동인천","인천"],
+            '1호선(광명)': ["금천구청","광명"],
+            '1호선(서동탄)': ["병점","서동탄"],
+            '2호선': ["시청","을지로입구","을지로3가","을지로4가","동대문역사문화공원","신당","상왕십리","왕십리","한양대","뚝섬","성수","건대입구","구의","강변","잠실나루","잠실","잠실새내","종합운동장","삼성","선릉","역삼","강남","교대","서초","방배","사당","낙성대","서울대입구","봉천","신림","신대방","구로디지털단지","대림","신도림","문래","영등포구청","당산","합정","홍대입구","신촌","이대","아현","충정로"],
+            '2호선(성수지선)': ["성수","용답","신답","용두","신설동"],
+            '2호선(신정지선)': ["신도림","도림천","양천구청","신정네거리","까치산"],
+            '3호선': ["대화","주엽","정발산","마두","백석","대곡","화정","원당","원흥","삼송","지축","구파발","연신내","불광","녹번","홍제","무악재","독립문","경복궁","안국","종로3가","을지로3가","충무로","동대입구","약수","금호","옥수","압구정","신사","잠원","고속터미널","교대","남부터미널","양재","매봉","도곡","대치","학여울","대청","일원","수서","가락시장","경찰병원","오금"],
+            '4호선': ["진접","오남","별내별가람","불암산","상계","노원","창동","쌍문","수유","미아","미아사거리","길음","성신여대입구","한성대입구","혜화","동대문","동대문역사문화공원","충무로","명동","회현","서울역","숙대입구","삼각지","신용산","이촌","동작","총신대입구(이수)","사당","남태령","선바위","경마공원","대공원","과천","정부과천청사","인덕원","평촌","범계","금정","산본","수리산","대야미","반월","상록수","한대앞","중앙","고잔","초지","안산","신길온천","정왕","오이도"],
+            '5호선': ["방화","개화산","김포공항","송정","마곡","발산","우장산","화곡","까치산","신정","목동","오목교","양평","영등포구청","영등포시장","신길","여의도","여의나루","마포","공덕","애오개","충정로","서대문","광화문","종로3가","을지로4가","동대문역사문화공원","청구","신금호","행당","왕십리","마장","답십리","장한평","군자","아차산","광나루","천호","강동","길동","굽은다리","명일","고덕","상일동","강일","미사","하남풍산","하남시청","하남검단산"],
+            '5호선(마천)': ["강동","둔촌동","올림픽공원","방이","오금","개롱","거여","마천"],
+            // 응암 순환: 응암 → 역촌 → 불광 → 독바위 → 연신내 → 구산 → 응암 (단방향)
+            '6호선(응암순환)': ["응암","역촌","불광","독바위","연신내","구산","응암"],
+            '6호선': ["응암","새절","증산","디지털미디어시티","월드컵경기장","마포구청","망원","합정","상수","광흥창","대흥","공덕","효창공원앞","삼각지","녹사평","이태원","한강진","버티고개","약수","청구","신당","동묘앞","창신","보문","안암","고려대","월곡","상월곡","돌곶이","석계","태릉입구","화랑대","봉화산","신내"],
+            '7호선': ["장암","도봉산","수락산","마들","노원","중계","하계","공릉","태릉입구","먹골","중화","상봉","면목","사가정","용마산","중곡","군자","어린이대공원","건대입구","자양","청담","강남구청","학동","논현","반포","고속터미널","내방","총신대입구(이수)","남성","숭실대입구","상도","장승배기","신대방삼거리","보라매","신풍","대림","남구로","가산디지털단지","철산","광명사거리","천왕","온수","까치울","부천종합운동장","춘의","신중동","부천시청","상동","삼산체육관","굴포천","부평구청","산곡","석남"],
+            '8호선': ["별내","다산","동구릉","구리","장자호수공원","암사역사공원","암사","천호","강동구청","몽촌토성","잠실","석촌","송파","가락시장","문정","장지","복정","남위례","산성","남한산성입구","단대오거리","신흥","수진","모란"],
+            '9호선': ["개화","김포공항","공항시장","신방화","마곡나루","양천향교","가양","증미","등촌","염창","신목동","선유도","당산","국회의사당","여의도","샛강","노량진","노들","흑석","동작","구반포","신반포","고속터미널","사평","신논현","언주","선정릉","삼성중앙","봉은사","종합운동장","삼전","석촌고분","석촌","송파나루","한성백제","올림픽공원","둔촌오륜","중앙보훈병원"],
+            '경의중앙선': ["문산","파주","월롱","금촌","금릉","운정","야당","탄현","일산","풍산","백마","곡산","대곡","능곡","행신","강매","한국항공대","수색","디지털미디어시티","가좌","홍대입구","서강대","공덕","효창공원앞","용산","이촌","서빙고","한남","옥수","응봉","왕십리","청량리","회기","중랑","상봉","망우","양원","구리","도농","양정","덕소","도심","팔당","운길산","양수","신원","국수","아신","오빈","양평(경의중앙선)","원덕","용문","지평"],
+            '경의중앙선(서울)': ["가좌","신촌(경의)","서울역"],
+            '수인분당선': ["청량리","왕십리","서울숲","압구정로데오","강남구청","선정릉","선릉","한티","도곡","구룡","개포동","대모산입구","수서","복정","가천대","태평","모란","야탑","이매","서현","수내","정자","미금","오리","죽전","보정","구성","신갈","기흥","상갈","청명","영통","망포","매탄권선","수원시청","매교","수원","고색","오목천","어천","야목","사리","한대앞","중앙","고잔","초지","안산","신길온천","정왕","오이도","달월","월곶","소래포구","인천논현","호구포","남동인더스파크","원인재","연수","송도","인하대","숭의","신포","인천"],
+            '신분당선': ["신사","논현","신논현","강남","양재","양재시민의숲","청계산입구","판교","정자","미금","동천","수지구청","성복","상현","광교중앙","광교"],
+            '공항철도': ["서울역","공덕","홍대입구","디지털미디어시티","마곡나루","김포공항","계양","검암","청라국제도시","영종","운서","공항화물청사","인천공항1터미널","인천공항2터미널"],
+            '경춘선': ["청량리","회기","중랑","상봉","망우","신내","갈매","별내","퇴계원","사릉","금곡","평내호평","천마산","마석","대성리","청평","상천","가평","굴봉산","백양리","강촌","김유정","남춘천","춘천"],
+            '경강선': ["판교","성남","이매","삼동","경기광주","초월","곤지암","신둔도예촌","이천","부발","세종대왕릉","여주"],
+            '우이신설선': ["북한산우이","솔밭공원","4.19민주묘지","가오리","화계","삼양","삼양사거리","솔샘","북한산보국문","정릉","성신여대입구","보문","신설동"]
+        };
+
+        function sliceThrough(arr, station) {
+            const i = arr.indexOf(station);
+            return i === -1 ? arr.slice() : arr.slice(0, i + 1);
+        }
+
+        // ── 운행 계통(route) ─────────────────────────────────────────
+        // 실제 열차가 갈아타지 않고 직통으로 다니는 선형 경로 단위.
+        // 지선 계통은 본선 공유 구간까지 포함해, 방향(종착역) 판정이 지선 기준으로 이뤄지게 한다.
+        //   circular: 2호선 본선(순환), oneWay: 응암 순환(단방향)
+        const ROUTES = (() => {
+            const R = {};
+            const add = (key, line, stations, opts = {}) => { R[key] = { key, line, stations, isBranch: key.includes('('), ...opts }; };
+            add('1호선', '1호선', RAW_LINES['1호선']);
+            add('1호선(경인)', '1호선', [...sliceThrough(RAW_LINES['1호선'], '구로'), ...RAW_LINES['1호선(경인)'].slice(1)]);
+            add('1호선(광명)', '1호선', [...sliceThrough(RAW_LINES['1호선'], '금천구청'), ...RAW_LINES['1호선(광명)'].slice(1)]);
+            add('1호선(서동탄)', '1호선', [...sliceThrough(RAW_LINES['1호선'], '병점'), ...RAW_LINES['1호선(서동탄)'].slice(1)]);
+            add('2호선', '2호선', RAW_LINES['2호선'], { circular: true });
+            add('2호선(성수지선)', '2호선', RAW_LINES['2호선(성수지선)']);
+            add('2호선(신정지선)', '2호선', RAW_LINES['2호선(신정지선)']);
+            add('3호선', '3호선', RAW_LINES['3호선']);
+            add('4호선', '4호선', RAW_LINES['4호선']);
+            add('5호선', '5호선', RAW_LINES['5호선']);
+            add('5호선(마천)', '5호선', [...sliceThrough(RAW_LINES['5호선'], '강동'), ...RAW_LINES['5호선(마천)'].slice(1)]);
+            add('6호선', '6호선', RAW_LINES['6호선']);
+            add('6호선(응암순환)', '6호선', RAW_LINES['6호선(응암순환)'], { oneWay: true });
+            add('7호선', '7호선', RAW_LINES['7호선']);
+            add('8호선', '8호선', RAW_LINES['8호선']);
+            add('9호선', '9호선', RAW_LINES['9호선']);
+            add('경의중앙선', '경의중앙선', RAW_LINES['경의중앙선']);
+            add('경의중앙선(서울)', '경의중앙선', [...sliceThrough(RAW_LINES['경의중앙선'], '가좌'), ...RAW_LINES['경의중앙선(서울)'].slice(1)]);
+            for (const k of ['수인분당선', '신분당선', '공항철도', '경춘선', '경강선', '우이신설선']) add(k, k, RAW_LINES[k]);
+            return R;
+        })();
+
+        // 같은 노선의 두 계통이 실제로는 한 열차로 이어지는 경우 (계통 전환 비용 0)
+        const THROUGH_ROUTE_PAIRS = new Set(['6호선|6호선(응암순환)', '6호선(응암순환)|6호선']);
+
+        const STATION_ALIASES = {
+            '이수': '총신대입구(이수)', '총신대입구': '총신대입구(이수)', '총신대': '총신대입구(이수)', '총신대입구(이수)': '총신대입구(이수)',
+            '동역사': '동대문역사문화공원', '디미시': '디지털미디어시티', '디엠씨': '디지털미디어시티',
+            '고터': '고속터미널', '가디': '가산디지털단지', '구디': '구로디지털단지',
+            '건대': '건대입구', '홍대': '홍대입구', '숭실대': '숭실대입구', '서울': '서울역',
+            '신촌역': '신촌', '신촌(경의중앙선)': '신촌(경의)',
+            '응암순환': '응암', '양평(경의중앙)': '양평(경의중앙선)', '양평군': '양평(경의중앙선)',
+            // 개명·API 표기 차이
+            '당고개': '불암산', '화전': '한국항공대', '뚝섬유원지': '자양', '지제': '평택지제',
+            '세종왕릉': '세종대왕릉', '4.19 민주묘지': '4.19민주묘지',
+            // 2호선 지선 셔틀의 API 행선지 표기
+            '신도림지선': '신도림', '성수지선': '성수'
+        };
+
+        // 실시간 도착정보를 제공하지 않는 역 (2026-11 실제 응답으로 확인)
+        const NO_REALTIME_STATIONS = new Set(['진접', '오남', '별내별가람']);
+
+        // 급행 정차역 (서울교통공사 열차운행시각표 급행 열차 기준). 여기 없는 역에서 내리면 급행은 탈 수 없다.
+        // 1호선은 급행 종류가 여러 개라 정차역이 열차마다 달라서 제외.
+        const EXPRESS_STOPS = {
+            '9호선': new Set(['김포공항','마곡나루','가양','염창','당산','여의도','노량진','동작','고속터미널','신논현','선정릉','봉은사','종합운동장','석촌','올림픽공원','중앙보훈병원'])
+        };
+
+        function escapeHtml(v) {
+            return String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        }
+
+        // 서울시 실시간 API는 일부 역을 '부역명 포함' 이름으로만 받는다 (2026-11 실제 응답으로 확인).
+        // 예: '숭실대입구' → INFO-200(데이터 없음), '숭실대입구(살피재)' → 정상
+        const API_STATION_QUERY_MAP = {
+            '총신대입구(이수)': '총신대입구(이수)', '신촌(경의)': '신촌(경의중앙선)',
+            '숭실대입구': '숭실대입구(살피재)', '상도': '상도(중앙대앞)', '공릉': '공릉(서울산업대입구)',
+            '어린이대공원': '어린이대공원(세종대)', '군자': '군자(능동)', '천호': '천호(풍납토성)',
+            '오목교': '오목교(목동운동장앞)', '아차산': '아차산(어린이대공원후문)', '굽은다리': '굽은다리(강동구민회관앞)',
+            '광나루': '광나루(장신대)', '신정': '신정(은행정)',
+            '화랑대': '화랑대(서울여대입구)', '대흥': '대흥(서강대앞)', '새절': '새절(신사)', '월곡': '월곡(동덕여대)',
+            '안암': '안암(고대병원앞)', '월드컵경기장': '월드컵경기장(성산)', '상월곡': '상월곡(한국과학기술연구원)',
+            '증산': '증산(명지대앞)', '응암': '응암순환(상선)',
+            '몽촌토성': '몽촌토성(평화의문)', '남한산성입구': '남한산성입구(성남법원,검찰청)',
+            '쌍용': '쌍용(나사렛대)', '평택지제': '지제', '자양': '뚝섬유원지', '세종대왕릉': '세종왕릉',
+            '4.19민주묘지': '4.19 민주묘지'
+        };
+        // 같은 역명이라도 노선마다 API 표기가 다른 경우
+        const API_STATION_QUERY_MAP_BY_LINE = {
+            '5호선|올림픽공원': '올림픽공원(한국체대)'
+        };
+
+        function displayStationName(st) {
+            return st;
+        }
+
+        function toApiQueryStationName(stationName, line = null) {
+            const norm = normalizeStationName(stationName);
+            if (line && API_STATION_QUERY_MAP_BY_LINE[`${line}|${norm}`]) return API_STATION_QUERY_MAP_BY_LINE[`${line}|${norm}`];
+            if (API_STATION_QUERY_MAP[norm]) return API_STATION_QUERY_MAP[norm];
+            return norm.replace(/\(.*?\)/g, '').replace(/역$/, '').trim();
+        }
+
+        // ── 역간 소요시간 ────────────────────────────────────────────
+        // ① 시각표(data/segment_times.json, 서울교통공사 열차운행시각표에서 계산) → ② 역당 기본값
+        // (실시간 API의 recptnDt로 실측을 시도했으나 실제 도착 시각이 아니어서 값이 짧게 치우쳐 제외)
+        // 값 형식: 숫자(항상 같음) 또는 길이 15 배열 = [평일×5, 토요일×5, 일·휴일×5]
+        //   시간대 5구간: 0 첫차~07시 / 1 07~09시 / 2 09~17시 / 3 17~20시 / 4 20시~막차
+        // 키: "노선|역A|역B" (역명 가나다순 정렬 → 방향 무관)
+        let DEFAULT_EDGE_SEC = 150;
+        let SEGMENT_TIME_SEC = {};
+        let segmentTimeSource = 'default';
+        let ROUTING_CONTEXT = { day: 0, band: 2 };
+
+        function timeContextOf(date) {
+            const dow = date.getDay();
+            const day = dow === 6 ? 1 : (dow === 0 ? 2 : 0);   // 공휴일은 판별하지 않음
+            const h = date.getHours();
+            const band = h < 7 ? 0 : h < 9 ? 1 : h < 17 ? 2 : h < 20 ? 3 : 4;
+            return { day, band };
+        }
+
+        async function loadSegmentTimes() {
+            try {
+                const res = await fetch('data/segment_times.json', { cache: 'no-cache' });
+                if (res.ok) {
+                    const json = await res.json();
+                    if (json && Number(json.default_sec) > 0) DEFAULT_EDGE_SEC = Number(json.default_sec);
+                    if (json && json.segments && Object.keys(json.segments).length > 0) {
+                        SEGMENT_TIME_SEC = json.segments;
+                        segmentTimeSource = 'timetable';
+                    }
+                }
+            } catch (e) { /* 파일 없음 → 기본값 */ }
+        }
+
+        function pickBand(val, ctx) {
+            if (typeof val === 'number') return val;
+            if (!Array.isArray(val)) return null;
+            const v = val[ctx.day * 5 + ctx.band];
+            if (v > 0) return v;
+            const nz = val.filter(x => x > 0).sort((p, q) => p - q);   // 해당 시간대 운행이 없으면 전체 중앙값
+            return nz.length ? nz[Math.floor(nz.length / 2)] : null;
+        }
+
+        function getEdgeTimeSec(line, a, b, ctx = ROUTING_CONTEXT) {
+            const [x, y] = [a, b].sort();
+            const key = `${line}|${x}|${y}`;
+            const t = pickBand(SEGMENT_TIME_SEC[key], ctx);
+            return t ?? DEFAULT_EDGE_SEC;
+        }
+
+        // ── 지연 가능성 (서울교통공사 노선별 지연시간 정보, data/delay_risk.json) ──
+        // 키: "노선|방향|시간대(am/day/pm)|weekday/weekend" → { days, total, rate, median_min, p90_min }
+        let DELAY_RISK = null;
+        let DELAY_META = null;
+
+        async function loadDelayRisk() {
+            try {
+                const res = await fetch('data/delay_risk.json', { cache: 'no-cache' });
+                if (!res.ok) return;
+                const json = await res.json();
+                DELAY_RISK = json.risk || null;
+                DELAY_META = json.meta || null;
+            } catch (e) { /* 파일 없음 → 표시 생략 */ }
+        }
+
+        // 구간 방향 → 지연 데이터의 방향 키
+        function delayDirKeys(seg) {
+            const down = seg.isDownwardIndex === true;
+            switch (seg.line) {
+                case '1호선': case '3호선': case '4호선': case '9호선':
+                    return [down ? 'down' : 'up'];
+                case '2호선':
+                    if (ROUTES[seg.route].circular) return [down ? 'inner' : 'outer'];
+                    return ['inner', 'outer'];
+                case '5호선':
+                    return down ? [seg.route === '5호선(마천)' ? '마천행' : '상일동행'] : ['방화행'];
+                case '6호선':
+                    if (ROUTES[seg.route].oneWay) return ['응암순환행'];
+                    return [down ? '봉화산행' : '응암순환행'];
+                case '7호선':
+                    return down ? ['부천구청행', '온수행'] : ['장암행'];
+                case '8호선':
+                    return [down ? '모란행' : '암사행'];
+                default:
+                    return [];
+            }
+        }
+
+        const DELAY_DIR_LABEL = { up: '상행', down: '하행', inner: '내선', outer: '외선' };
+        const DELAY_BAND_LABEL = { am: '첫차~09시', day: '09~18시', pm: '18시~막차' };
+
+        function getDelayRisk(seg, boardDate) {
+            if (!DELAY_RISK) return null;
+            const h = boardDate.getHours();
+            const band = h < 9 ? 'am' : (h < 18 ? 'day' : 'pm');
+            const dow = boardDate.getDay();
+            const daytype = (dow === 0 || dow === 6) ? 'weekend' : 'weekday';
+            const lineHasData = Object.keys(DELAY_RISK).some(k => k.startsWith(`${seg.line}|`));
+            if (!lineHasData) return { noData: true, band, daytype };
+
+            let best = null;
+            for (const dk of delayDirKeys(seg)) {
+                const r = DELAY_RISK[`${seg.line}|${dk}|${band}|${daytype}`];
+                const entry = r ? { ...r, dirKey: dk } : { days: 0, total: (DELAY_META?.days?.[daytype]) || 0, rate: 0, median_min: 0, p90_min: 0, dirKey: dk };
+                if (!best || entry.rate > best.rate) best = entry;
+            }
+            return best ? { ...best, band, daytype } : { noData: true, band, daytype };
+        }
+
+        // ── 그래프 ─────────────────────────────────────────────────
+        const allStationsSet = new Set();
+        const stationLinesMap = {};   // 역 → 노선 집합
+        const stationRoutesMap = {};  // 역 → 계통 집합
+        const subwayGraph = {};       // 역 → [{ neighbor, route, line }]
+
+        function addEdge(from, to, routeKey) {
+            if (!subwayGraph[from]) subwayGraph[from] = [];
+            if (!subwayGraph[from].some(e => e.neighbor === to && e.route === routeKey)) {
+                subwayGraph[from].push({ neighbor: to, route: routeKey, line: ROUTES[routeKey].line });
+            }
+        }
+
+        for (const route of Object.values(ROUTES)) {
+            const sts = route.stations;
+            for (let i = 0; i < sts.length; i++) {
+                const s = sts[i];
+                allStationsSet.add(s);
+                (stationLinesMap[s] ||= new Set()).add(route.line);
+                (stationRoutesMap[s] ||= new Set()).add(route.key);
+                if (i < sts.length - 1) {
+                    addEdge(sts[i], sts[i + 1], route.key);
+                    if (!route.oneWay) addEdge(sts[i + 1], sts[i], route.key);
+                }
+            }
+            if (route.circular && sts.length > 2) {
+                addEdge(sts[sts.length - 1], sts[0], route.key);
+                addEdge(sts[0], sts[sts.length - 1], route.key);
+            }
+        }
+
+        // 계통 전환 비용(초): 다른 노선이면 도보+대기, 같은 노선 다른 계통이면 대기만
+        function routeSwitchCostSec(station, fromRouteKey, toRouteKey) {
+            if (!fromRouteKey || !toRouteKey || fromRouteKey === toRouteKey) return 0;
+            if (THROUGH_ROUTE_PAIRS.has(`${fromRouteKey}|${toRouteKey}`)) return 0;
+            const a = ROUTES[fromRouteKey].line, b = ROUTES[toRouteKey].line;
+            if (a !== b) return getTransferWalkSeconds(station, a, b) + getLineTransferBufferSec(b);
+            return getLineTransferBufferSec(b);
+        }
+
+        const ALL_STATIONS = Array.from(allStationsSet).sort();
+
+        const CHOSUNG = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+        function getChosung(str) {
+            let res = '';
+            for (let i = 0; i < str.length; i++) {
+                const code = str.charCodeAt(i) - 44032;
+                if (code >= 0 && code <= 11171) res += CHOSUNG[Math.floor(code / 588)];
+                else res += str.charAt(i);
+            }
+            return res;
+        }
+
+        function normalizeStationName(input) {
+            if (!input) return '';
+            let cleaned = displayStationName(input.trim());
+            if (STATION_ALIASES[cleaned.toLowerCase()]) return STATION_ALIASES[cleaned.toLowerCase()];
+            if (cleaned.endsWith('역') && cleaned.length > 2) {
+                const withoutYeok = cleaned.slice(0, -1);
+                if (ALL_STATIONS.includes(withoutYeok)) cleaned = withoutYeok;
+                else if (STATION_ALIASES[withoutYeok]) cleaned = STATION_ALIASES[withoutYeok];
+            }
+            return STATION_ALIASES[cleaned] || cleaned;
+        }
+
+        function resolveApiLineName(train) {
+            return SUBWAY_ID_MAP[String(train.subwayId || '').trim()] || null;
+        }
+
+        function setupAutocomplete(inputId, dropdownId) {
+            const inputEl = document.getElementById(inputId);
+            const dropdownEl = document.getElementById(dropdownId);
+
+            inputEl.addEventListener('input', function() {
+                const q = this.value.trim().toLowerCase();
+                if (!q) { dropdownEl.classList.add('hidden'); return; }
+
+                const cleanQ = q.endsWith('역') && q.length > 2 ? q.slice(0, -1) : q;
+                const chosungQ = getChosung(cleanQ);
+
+                const matches = ALL_STATIONS.filter(st =>
+                    st.toLowerCase().includes(cleanQ) ||
+                    getChosung(st).includes(chosungQ) ||
+                    (STATION_ALIASES[cleanQ] && st === STATION_ALIASES[cleanQ])
+                ).slice(0, 8);
+
+                if (matches.length === 0) {
+                    dropdownEl.innerHTML = `<div class="p-2.5 text-xs text-slate-400 text-center">일치하는 역 없음</div>`;
+                    dropdownEl.classList.remove('hidden');
+                    return;
+                }
+
+                dropdownEl.innerHTML = matches.map(st => `
+                    <div class="px-3 py-2 hover:bg-emerald-50 cursor-pointer flex items-center justify-between text-xs" onclick="selectStation('${inputId}', '${dropdownId}', '${st}')">
+                        <span class="font-bold text-slate-800">${st}</span>
+                        <span class="text-[10px] text-slate-400 font-medium">${Array.from(stationLinesMap[st] || []).join(', ')}</span>
+                    </div>
+                `).join('');
+                dropdownEl.classList.remove('hidden');
+            });
+
+            inputEl.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    dropdownEl.classList.add('hidden');
+                    searchRoutesAndTrains();
+                } else if (e.key === 'Escape') {
+                    dropdownEl.classList.add('hidden');
+                }
+            });
+
+            document.addEventListener('click', (e) => {
+                if (!inputEl.contains(e.target) && !dropdownEl.contains(e.target)) {
+                    dropdownEl.classList.add('hidden');
+                }
+            });
+        }
+
+        function selectStation(inputId, dropdownId, name) {
+            document.getElementById(inputId).value = name;
+            document.getElementById(dropdownId).classList.add('hidden');
+            searchRoutesAndTrains();
+        }
+
+        function swapStations() {
+            const s = document.getElementById('startInput');
+            const d = document.getElementById('destInput');
+            const tmp = s.value; s.value = d.value; d.value = tmp;
+            searchRoutesAndTrains();
+        }
+
+        function formatClockHMS(dateObj) {
+            const h = String(dateObj.getHours()).padStart(2, '0');
+            const m = String(dateObj.getMinutes()).padStart(2, '0');
+            const s = String(dateObj.getSeconds()).padStart(2, '0');
+            return `${h}:${m}:${s}`;
+        }
+
+        function formatClockHM(dateObj) {
+            const h = String(dateObj.getHours()).padStart(2, '0');
+            const m = String(dateObj.getMinutes()).padStart(2, '0');
+            return `${h}:${m}`;
+        }
+
+        function formatRemainMinSec(totalSec) {
+            const clamped = Math.max(0, Math.floor(totalSec));
+            const m = Math.floor(clamped / 60);
+            const s = clamped % 60;
+            return `${m}분 ${String(s).padStart(2, '0')}초`;
+        }
+
+        function formatDurationKorean(totalSec) {
+            const totalMin = Math.max(1, Math.round(totalSec / 60));
+            const h = Math.floor(totalMin / 60);
+            const m = totalMin % 60;
+            return h > 0 ? `약 ${h}시간 ${m}분` : `약 ${m}분`;
+        }
+
+        // 상태 = (역, 계통). 비용은 초 단위.
+        // 지선 계통에는 아주 작은 가중치를 줘서, 본선과 공유하는 구간은 본선으로 표시되게 한다.
+        const BRANCH_TIEBREAK_SEC = 1;
+
+        function runDijkstra(startStation, destStation, forcedStartLine = null, extraTransferPenaltySec = 90) {
+            if (startStation === destStation) return null;
+            const queue = [];
+            const best = new Map();
+
+            const startRoutes = Array.from(stationRoutesMap[startStation] || [])
+                .filter(rk => !forcedStartLine || ROUTES[rk].line === forcedStartLine);
+            for (const rk of startRoutes) {
+                queue.push({ station: startStation, route: rk, cost: 0, path: [{ station: startStation, route: rk }] });
+                best.set(`${startStation}::${rk}`, 0);
+            }
+
+            while (queue.length > 0) {
+                queue.sort((a, b) => a.cost - b.cost);
+                const cur = queue.shift();
+                const curKey = `${cur.station}::${cur.route}`;
+                if ((best.get(curKey) ?? Infinity) < cur.cost) continue; // 오래된 항목
+                if (cur.station === destStation) return cur;
+
+                for (const edge of (subwayGraph[cur.station] || [])) {
+                    const switchSec = routeSwitchCostSec(cur.station, cur.route, edge.route);
+                    const isLineTransfer = ROUTES[cur.route].line !== edge.line;
+                    const penalty = switchSec + (isLineTransfer ? extraTransferPenaltySec : 0);
+                    const tiebreak = ROUTES[edge.route].isBranch ? BRANCH_TIEBREAK_SEC : 0;
+                    const newCost = cur.cost + getEdgeTimeSec(edge.line, cur.station, edge.neighbor) + penalty + tiebreak;
+                    const key = `${edge.neighbor}::${edge.route}`;
+                    if ((best.get(key) ?? Infinity) <= newCost) continue;
+                    best.set(key, newCost);
+                    queue.push({
+                        station: edge.neighbor, route: edge.route, cost: newCost,
+                        path: [...cur.path, { station: edge.neighbor, route: edge.route }]
+                    });
+                }
+            }
+            return null;
+        }
+
+        function segmentTransferSec(prevSeg, nextSeg) {
+            return routeSwitchCostSec(nextSeg.from, prevSeg.route, nextSeg.route);
+        }
+
+        function findMultipleCandidateRoutes(startStation, destStation) {
+            const candidates = [];
+            const seenSignatures = new Set();
+
+            function addCandidate(route, label) {
+                if (!route) return;
+                const segments = groupPathSegments(route.path);
+                const signature = segments.map(s => `${s.line}:${s.from}->${s.to}`).join('|');
+                if (seenSignatures.has(signature)) return;
+                seenSignatures.add(signature);
+                const rideSec = segments.reduce((acc, s) => acc + s.timeSec, 0);
+                let transferSec = 0;
+                for (let i = 0; i < segments.length - 1; i++) transferSec += segmentTransferSec(segments[i], segments[i + 1]);
+                candidates.push({
+                    label: label,
+                    segments: segments,
+                    totalTravelSec: rideSec + transferSec,
+                    stops: route.path.length - 1,
+                    transfers: segments.length - 1
+                });
+            }
+
+            addCandidate(runDijkstra(startStation, destStation, null, 90), "최단 시간");
+            addCandidate(runDijkstra(startStation, destStation, null, 1320), "최소 환승");
+
+            for (const line of Array.from(stationLinesMap[startStation] || [])) {
+                addCandidate(runDijkstra(startStation, destStation, line, 120), `${line} 출발`);
+            }
+            return candidates.slice(0, 4);
+        }
+
+        function groupPathSegments(rawPath) {
+            if (!rawPath || rawPath.length < 2) return [];
+            const segs = [];
+            let curRoute = rawPath[1].route;
+            let curSts = [rawPath[0].station, rawPath[1].station];
+
+            for (let i = 2; i < rawPath.length; i++) {
+                const st = rawPath[i].station;
+                const rk = rawPath[i].route;
+                // 직통 계통(응암 순환 등)은 한 구간으로 묶는다
+                const sameTrain = rk === curRoute || THROUGH_ROUTE_PAIRS.has(`${curRoute}|${rk}`);
+                if (sameTrain) {
+                    curSts.push(st);
+                } else {
+                    segs.push(createSegmentInfo(curRoute, curSts));
+                    curRoute = rk;
+                    curSts = [rawPath[i - 1].station, st];
+                }
+            }
+            segs.push(createSegmentInfo(curRoute, curSts));
+            return segs;
+        }
+
+        // 계통 내 위치. 단방향 순환(응암)에서 같은 역이 두 번 나오면 near 이후의 첫 위치를 쓴다.
+        function routeIndexOf(routeKey, stationName, near = -1) {
+            const route = ROUTES[routeKey];
+            if (!route || !stationName) return -1;
+            const norm = normalizeStationName(stationName);
+            const stripped = norm.replace(/\(.*?\)/g, '').replace(/\s+/g, '').trim();
+            const clean = STATION_ALIASES[stripped] || stripped;
+            const sts = route.stations;
+            const match = (st) => st === norm || st === clean || st.replace(/\(.*?\)/g, '').replace(/\s+/g, '').trim() === clean;
+            if (near >= 0) {
+                for (let i = near + 1; i < sts.length; i++) if (match(sts[i])) return i;
+            }
+            return sts.findIndex(match);
+        }
+
+        function createSegmentInfo(routeKey, stationsList) {
+            const route = ROUTES[routeKey];
+            const line = route.line;
+            const from = stationsList[0];
+            const to = stationsList[stationsList.length - 1];
+            const nextSt = stationsList[1] || null;
+            const stops = stationsList.length - 1;
+            let timeSec = 0;
+            for (let i = 0; i < stationsList.length - 1; i++) timeSec += getEdgeTimeSec(line, stationsList[i], stationsList[i + 1]);
+            timeSec = Math.max(90, timeSec);
+
+            let directionText = '';
+            let isDownwardIndex = null;
+
+            if (route.circular) {
+                const circle = route.stations;
+                const fIdx = circle.indexOf(from);
+                const nIdx = nextSt ? circle.indexOf(nextSt) : -1;
+                if (fIdx !== -1 && nIdx !== -1) {
+                    const isInner = (nIdx === (fIdx + 1) % circle.length);
+                    isDownwardIndex = isInner;
+                    directionText = isInner ? '내선순환' : '외선순환';
+                }
+            } else if (route.oneWay) {
+                isDownwardIndex = true;
+                directionText = '응암순환';
+            } else {
+                const fIdx = routeIndexOf(routeKey, from);
+                const tIdx = routeIndexOf(routeKey, to);
+                if (fIdx !== -1 && tIdx !== -1 && fIdx !== tIdx) {
+                    isDownwardIndex = tIdx > fIdx;
+                    const sts = route.stations;
+                    directionText = `${isDownwardIndex ? sts[sts.length - 1] : sts[0]}행`;
+                } else if (nextSt) {
+                    directionText = `${nextSt} 방면`;
+                }
+            }
+
+            return {
+                route: routeKey, line: line, from: from, to: to, stops: stops,
+                timeSec: timeSec, timeMin: Math.max(1, Math.round(timeSec / 60)),
+                directionText: directionText, isDownwardIndex: isDownwardIndex, stations: stationsList
+            };
+        }
+
+        let candidateRoutes = [];
+        let selectedRouteIdx = 0;
+        let liveTrainCandidates = [];
+        let selectedTrainIdx = 0;
+        let expandedSegments = {};
+
+        let activeBoardTargetMs = Date.now() + 180 * 1000;
+        let activeFinalTargetMs = Date.now() + 180 * 1000;
+        let activeTrainSummary = null;
+        let lastApiErrorNote = '';
+
+        let secTicker = null;
+        let pollTicker = null;
+        let pollRemainSec = POLL_INTERVAL_SEC;
+        let isPollingBusy = false;
+        let lastAutoRefreshMs = 0;
+
+        function parseRecptnMs(recptnDt) {
+            if (!recptnDt) return Date.now();
+            const parsed = Date.parse(recptnDt.replace(' ', 'T') + '+09:00');
+            return isNaN(parsed) ? Date.now() : parsed;
+        }
+
+        function getRoutesOfLine(line) {
+            return Object.values(ROUTES).filter(r => r.line === line);
+        }
+
+        // 같은 노선 위 두 역 사이 정거장 수 (계통 중 가장 짧은 값, 순환선은 반대 방향도 고려)
+        function getStationDistanceOnLine(targetLine, stationA, stationB) {
+            if (!stationA || !stationB) return null;
+            let best = null;
+            for (const r of getRoutesOfLine(targetLine)) {
+                const ia = routeIndexOf(r.key, stationA);
+                const ib = routeIndexOf(r.key, stationB);
+                if (ia === -1 || ib === -1) continue;
+                let d = Math.abs(ia - ib);
+                if (r.circular) d = Math.min(d, r.stations.length - d);
+                if (best === null || d < best) best = d;
+            }
+            return best;
+        }
+
+        // 같은 노선 위 두 역 사이 예상 주행시간(초): 정거장 수가 가장 적은 계통을 따라 역간 시간을 합산
+        function travelSecOnLine(targetLine, fromSt, toSt) {
+            let best = null;
+            for (const r of getRoutesOfLine(targetLine)) {
+                const ia = routeIndexOf(r.key, fromSt), ib = routeIndexOf(r.key, toSt);
+                if (ia === -1 || ib === -1 || ia === ib) continue;
+                const n = r.stations.length;
+                let path = [];
+                if (r.circular) {
+                    const fwd = ((ib - ia) % n + n) % n, back = n - fwd;
+                    const step = fwd <= back ? 1 : -1, len = Math.min(fwd, back);
+                    for (let k = 0; k <= len; k++) path.push(r.stations[((ia + step * k) % n + n) % n]);
+                } else {
+                    const step = ib > ia ? 1 : -1;
+                    for (let k = ia; k !== ib + step; k += step) path.push(r.stations[k]);
+                }
+                if (best && best.stops <= path.length - 1) continue;
+                let sec = 0;
+                for (let k = 0; k < path.length - 1; k++) sec += getEdgeTimeSec(targetLine, path[k], path[k + 1]);
+                best = { stops: path.length - 1, sec };
+            }
+            return best;
+        }
+
+        function estimateSecondsFromTrainPosition(train, startStation, targetLine) {
+            const cleanStart = normalizeStationName(startStation).replace(/\(.*?\)/g, '').trim();
+            const rawLoc = (train.arvlMsg3 || '').replace(/역$/, '').trim();
+            const msg = train.arvlMsg2 || '';
+            const cd = String(train.arvlCd || '').trim();
+            const heading = train.trainLineNm || '';
+            const isExpress = heading.includes('급행') || msg.includes('급행');
+            const secPerStop = isExpress ? 105 : 140;
+
+            if (cd === '1' || msg.includes('당역도착') || msg.includes(`${cleanStart} 도착`)) {
+                return 20;
+            }
+            if (cd === '0' || msg.includes(`${cleanStart} 진입`)) {
+                return 35;
+            }
+            if (cd === '2' || msg.includes(`${cleanStart} 출발`)) {
+                return 120;
+            }
+
+            const stopMatch = msg.match(/\[(\d+)\]\s*번째\s*전역/);
+            let stopsAway = stopMatch ? Math.max(1, parseInt(stopMatch[1], 10)) : null;
+
+            const indexDiff = getStationDistanceOnLine(targetLine, startStation, rawLoc);
+            if (indexDiff !== null && indexDiff > 0) {
+                stopsAway = stopsAway !== null ? Math.min(stopsAway, indexDiff) : indexDiff;
+            }
+
+            let stateOffsetSec = 0;
+            if (msg.includes('진입')) stateOffsetSec = -95;
+            else if (msg.includes('출발')) stateOffsetSec = -45;
+            else if (cd === '5' || msg.includes('전역도착')) stateOffsetSec = -60;
+            else if (cd === '3' || cd === '4' || msg.includes('전역')) stateOffsetSec = -30;
+
+            if (stopsAway !== null) {
+                // 위치를 아는 경우: 시각표 역간 시간 합산 (정거장 수가 API 메시지와 맞을 때)
+                const tr = rawLoc ? travelSecOnLine(targetLine, rawLoc, startStation) : null;
+                const base = (tr && tr.stops === stopsAway) ? tr.sec * (isExpress ? 0.85 : 1) : stopsAway * secPerStop;
+                return Math.max(20, Math.round(base + stateOffsetSec));
+            }
+
+            const sec = parseInt(train.barvlDt, 10);
+            if (!isNaN(sec) && sec > 0) return sec;
+
+            const mMatch = msg.match(/(\d+)\s*분/);
+            const sMatch = msg.match(/(\d+)\s*초/);
+            if (mMatch || sMatch) {
+                return (mMatch ? parseInt(mMatch[1], 10) : 0) * 60 + (sMatch ? parseInt(sMatch[1], 10) : 0);
+            }
+
+            return 180;
+        }
+
+        function computeTrainArrivalMs(train, startStation, targetLine) {
+            const now = Date.now();
+            const posWaitSec = estimateSecondsFromTrainPosition(train, startStation, targetLine);
+            const recptnMs = parseRecptnMs(train.recptnDt);
+
+            if (recptnMs && recptnMs <= now + 15000 && (now - recptnMs) < 90000) {
+                const elapsedSec = Math.max(0, Math.floor((now - recptnMs) / 1000));
+                return now + Math.max(20, posWaitSec - elapsedSec) * 1000;
+            }
+
+            return now + Math.max(20, posWaitSec) * 1000;
+        }
+
+        function getTrainDestination(train) {
+            const trainLineNm = (train.trainLineNm || '').replace(/\s+/g, '');
+            const headDest = (trainLineNm.split('-')[0] || '').replace(/행$/, '').trim();
+            const raw = (train.bstatnNm || train.statnTnm || headDest || '').replace(/\(종착\)/g, '').trim();
+            return raw ? normalizeStationName(raw) : '';
+        }
+
+        // 이 열차를 타고 seg.from → seg.to 를 갈 수 있는가?
+        // 핵심 규칙: 열차 종착역이, 그 구간을 지나는 어떤 계통 위에서 하차역과 같거나 더 먼 곳이어야 한다.
+        // (지선 분기 전 구간에서 다른 지선행 열차, 중간 회차 열차를 걸러낸다)
+        function isTrainMatchingDirection(train, seg) {
+            const apiLine = resolveApiLineName(train);
+            if (!apiLine || apiLine !== seg.line) return false;
+
+            const route = ROUTES[seg.route];
+            const trainLineNm = (train.trainLineNm || '').replace(/\s+/g, '');
+            const updn = String(train.updnLine || '').trim();
+            const dest = getTrainDestination(train);
+            const rawDest = String(train.bstatnNm || '').trim();
+            const nextStopRaw = (trainLineNm.split('-')[1] || '').replace(/방면$/, '');
+
+            // 급행이 하차역에 서지 않으면 제외
+            const isExpress = trainLineNm.includes('급행') || String(train.btrainSttus || '').includes('급행');
+            if (isExpress && EXPRESS_STOPS[seg.line] && !EXPRESS_STOPS[seg.line].has(normalizeStationName(seg.to))) return false;
+
+            // 2호선 본선(순환)
+            if (route.circular) {
+                // 지선 셔틀(신도림지선행·성수지선행·까치산행·신설동행 등)은 본선 이동에 쓸 수 없다
+                if (/지선$/.test(rawDest)) return false;
+                if (dest && !route.stations.includes(dest) && getStationDistanceOnLine(seg.line, dest, seg.from) !== null) return false;
+                let dirOk = true;
+                if (updn === '내선' || trainLineNm.includes('내선')) dirOk = seg.isDownwardIndex === true;
+                else if (updn === '외선' || trainLineNm.includes('외선')) dirOk = seg.isDownwardIndex === false;
+                if (!dirOk) return false;
+                // 중간 회차 열차(예: 신도림행): 진행 방향으로 하차역보다 먼저 끝나면 제외.
+                // '성수행'은 순환 열차 전체에 붙는 표기라 회차로 보지 않는다.
+                if (dest && dest !== '성수' && seg.isDownwardIndex !== null) {
+                    const sts = route.stations, n = sts.length;
+                    const step = seg.isDownwardIndex ? 1 : -1;
+                    const fI = sts.indexOf(seg.from), tI = sts.indexOf(seg.to), dI = sts.indexOf(dest);
+                    if (fI !== -1 && tI !== -1 && dI !== -1) {
+                        const dist = (x) => ((x - fI) * step % n + n) % n;
+                        if (dist(dI) < dist(tI)) return false;
+                    }
+                }
+                return true;
+            }
+
+            // 응암 순환(단방향): 순환 구간 안에서는 방향이 하나뿐.
+            // 응암에서 출발할 때만 '다음 역 = 역촌'인 열차(또는 순환 표기 열차)로 한정
+            if (route.oneWay) {
+                if (normalizeStationName(seg.from) === '응암') {
+                    const nextStop = normalizeStationName(nextStopRaw.replace(/\(.*?\)/g, ''));
+                    return nextStop === route.stations[1] || trainLineNm.includes('순환');
+                }
+                return true;
+            }
+
+            const fIdx = routeIndexOf(seg.route, seg.from);
+            const tIdx = routeIndexOf(seg.route, seg.to);
+            if (fIdx === -1 || tIdx === -1 || fIdx === tIdx) return true;
+            const dir = tIdx > fIdx ? 1 : -1;
+
+            if (dest) {
+                let destKnownOnLine = false;
+                for (const r of getRoutesOfLine(seg.line)) {
+                    const dR = routeIndexOf(r.key, dest);
+                    if (dR === -1) continue;
+                    destKnownOnLine = true;
+                    if (r.circular || r.oneWay) continue;
+                    const fR = routeIndexOf(r.key, seg.from);
+                    const tR = routeIndexOf(r.key, seg.to);
+                    if (fR === -1 || tR === -1) continue;
+                    if (Math.sign(tR - fR) !== dir) continue;
+                    if ((dR - tR) * dir >= 0) return true;
+                }
+                if (destKnownOnLine) return false;
+            }
+
+            // 종착역을 알 수 없을 때만 상·하행 정보로 판정
+            if (updn === '하행' || updn === '1') return dir === 1;
+            if (updn === '상행' || updn === '0') return dir === -1;
+            return true;
+        }
+
+        function friendlyApiError(code, msg) {
+            if (code === 'INFO-200') return '지금 이 역으로 오는 열차 정보가 없어요 (운행 시간 외일 수 있어요)';
+            if (code === 'ERROR-337') return 'API 일일 호출 한도를 초과했어요. 잠시 후 다시 시도해 주세요';
+            if (code === 'INFO-100' || code === 'ERROR-300' || code === 'ERROR-310') return 'API 인증키 오류예요';
+            return `${code}: ${msg || 'API 오류'}`;
+        }
+
+        async function fetchWithTimeout(url, ms = 8000) {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), ms);
+            try { return await fetch(url, { signal: ctrl.signal, cache: 'no-store' }); }
+            finally { clearTimeout(timer); }
+        }
+
+        async function fetchStationLineTrains(seg) {
+            lastApiErrorNote = '';
+            const stationName = seg.from;
+            const targetLine = seg.line;
+            if (!SUPPORTED_LINES.has(targetLine)) return [];
+            if (NO_REALTIME_STATIONS.has(normalizeStationName(stationName))) {
+                lastApiErrorNote = `${stationName}역은 실시간 도착정보가 제공되지 않아요`;
+                return [];
+            }
+            const querySt = toApiQueryStationName(stationName, targetLine);
+            const cacheKey = `${querySt}::${seg.route}::${seg.to}::${String(seg.isDownwardIndex)}`;
+
+            const cached = stationTrainCache.get(cacheKey);
+            if (cached && (Date.now() - cached.ts) < TRAIN_CACHE_TTL_MS) {
+                lastApiErrorNote = cached.errorNote || '';
+                return cached.items;
+            }
+
+            const isLocal = ["localhost", "127.0.0.1", ""].includes(window.location.hostname);
+            const rawApiUrl = `http://swopenAPI.seoul.go.kr/api/subway/${SEOUL_API_KEY}/json/realtimeStationArrival/0/30/${encodeURIComponent(querySt)}`;
+            // 로컬: 서울시 API가 CORS를 허용하므로 직접 호출 (corsproxy.io는 키 없는 사용이 막힘)
+            const url = isLocal
+                ? rawApiUrl
+                : `/api/subway?station=${encodeURIComponent(querySt)}`;
+
+            try {
+                const res = await fetchWithTimeout(url);
+                if (!res.ok) {
+                    lastApiErrorNote = `API HTTP 오류 (${res.status})`;
+                    return [];
+                }
+
+                const text = await res.text();
+                let data;
+                try {
+                    data = JSON.parse(text);
+                } catch (parseErr) {
+                    lastApiErrorNote = 'API 응답이 JSON이 아님 (프록시/경로 확인)';
+                    return [];
+                }
+
+                const errCode = data.code || (data.errorMessage && data.errorMessage.code);
+                const errMsg = data.message || (data.errorMessage && data.errorMessage.message);
+                if (errCode && errCode !== 'INFO-000') {
+                    lastApiErrorNote = friendlyApiError(errCode, errMsg);
+                    // 데이터 없음(INFO-200)도 잠깐 캐시해서 같은 역을 연달아 부르지 않게 한다
+                    if (errCode === 'INFO-200') stationTrainCache.set(cacheKey, { ts: Date.now(), items: [], errorNote: lastApiErrorNote });
+                    return [];
+                }
+
+                const allRaw = data.realtimeArrivalList || [];
+                const allSupported = allRaw.filter(t => resolveApiLineName(t) === targetLine);
+                const matched = allSupported.filter(t => isTrainMatchingDirection(t, seg));
+
+                const mapped = matched.map(t => {
+                    const arrivalMs = computeTrainArrivalMs(t, stationName, targetLine);
+                    const locName = t.arvlMsg3 || '';
+                    return {
+                        raw: t,
+                        line: targetLine,
+                        arrivalMs: arrivalMs,
+                        heading: t.trainLineNm || (t.bstatnNm ? `${t.bstatnNm}행` : ''),
+                        currentLoc: locName ? `${locName}역` : '실시간 위치 수신',
+                        statusMsg: t.arvlMsg2 || '접근 중'
+                    };
+                });
+
+                mapped.sort((a, b) => a.arrivalMs - b.arrivalMs);
+                if (mapped.length === 0) {
+                    if (allRaw.length === 0) lastApiErrorNote = '지금 이 역으로 오는 열차 정보가 없어요';
+                    else if (allSupported.length === 0) lastApiErrorNote = `지금 ${targetLine} 열차 정보가 없어요`;
+                    else lastApiErrorNote = '이 방향으로 갈 수 있는 열차가 아직 없어요';
+                }
+
+                stationTrainCache.set(cacheKey, { ts: Date.now(), items: mapped, errorNote: lastApiErrorNote });
+                return mapped;
+            } catch (e) {
+                lastApiErrorNote = e.name === 'AbortError' ? '응답이 늦어요. 네트워크를 확인해 주세요' : `네트워크 오류: ${e.message}`;
+                return [];
+            }
+        }
+
+        async function searchRoutesAndTrains() {
+            document.getElementById('startDropdown').classList.add('hidden');
+            document.getElementById('destDropdown').classList.add('hidden');
+            const rawStart = document.getElementById('startInput').value;
+            const rawDest = document.getElementById('destInput').value;
+            const startStation = normalizeStationName(rawStart);
+            const destStation = normalizeStationName(rawDest);
+
+            if (!startStation || !destStation) return alert("출발역과 도착역을 모두 입력해주세요.");
+            if (!ALL_STATIONS.includes(startStation)) return alert(`'${rawStart}'역을 찾을 수 없습니다.`);
+            if (!ALL_STATIONS.includes(destStation)) return alert(`'${rawDest}'역을 찾을 수 없습니다.`);
+            if (startStation === destStation) return alert("출발역과 도착역이 동일합니다.");
+
+            ROUTING_CONTEXT = timeContextOf(new Date());
+            candidateRoutes = findMultipleCandidateRoutes(startStation, destStation);
+            if (candidateRoutes.length === 0) return alert("API 지원 노선 기준 연결 경로를 찾을 수 없습니다.");
+
+            selectedRouteIdx = 0;
+            selectedTrainIdx = 0;
+            expandedSegments = {};
+
+            renderFilterChips();
+            await refreshRealtimeNow();
+            startAutoPoll();
+        }
+
+        function startAutoPoll() {
+            if (pollTicker) clearInterval(pollTicker);
+            pollRemainSec = POLL_INTERVAL_SEC;
+            const labelEl = document.getElementById('pollCountdownLabel');
+            if (labelEl) labelEl.innerText = `${pollRemainSec}초 뒤 갱신`;
+
+            pollTicker = setInterval(async () => {
+                if (isPollingBusy) return;
+                if (document.hidden) return; // 탭이 안 보일 때는 API를 부르지 않는다
+                pollRemainSec--;
+                const el = document.getElementById('pollCountdownLabel');
+                if (el) el.innerText = `${Math.max(0, pollRemainSec)}초 뒤 갱신`;
+
+                if (pollRemainSec <= 0) {
+                    isPollingBusy = true;
+                    if (el) el.innerText = '갱신 중...';
+                    try {
+                        await refreshRealtimeNow();
+                    } finally {
+                        pollRemainSec = POLL_INTERVAL_SEC;
+                        if (el) el.innerText = `${pollRemainSec}초 뒤 갱신`;
+                        isPollingBusy = false;
+                    }
+                }
+            }, 1000);
+        }
+
+        async function manualRefresh() {
+            if (isPollingBusy) return;
+            isPollingBusy = true;
+            const spin = document.getElementById('refreshSpin');
+            const el = document.getElementById('pollCountdownLabel');
+            if (spin) spin.classList.add('fa-spin');
+            if (el) el.innerText = '갱신 중...';
+            stationTrainCache.clear();   // 직접 갱신은 항상 새로 조회
+            try {
+                await refreshRealtimeNow();
+            } finally {
+                pollRemainSec = POLL_INTERVAL_SEC;
+                if (el) el.innerText = `${pollRemainSec}초 뒤 갱신`;
+                setTimeout(() => { if (spin) spin.classList.remove('fa-spin'); }, 450);
+                isPollingBusy = false;
+            }
+        }
+
+        function renderFilterChips() {
+            const chipsEl = document.getElementById('routeFilterChips');
+            chipsEl.innerHTML = candidateRoutes.map((cand, idx) => {
+                const active = idx === selectedRouteIdx;
+                return `
+                    <button type="button" onclick="selectRouteChip(${idx})"
+                            class="px-3.5 py-1.5 rounded-full text-xs font-bold border shrink-0 transition cursor-pointer ${
+                                active
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-500'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                            }">
+                        ${cand.label} ${active ? '<i class="fa-solid fa-chevron-down text-[10px] ml-0.5"></i>' : ''}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        async function selectRouteChip(idx) {
+            selectedRouteIdx = idx;
+            selectedTrainIdx = 0;
+            expandedSegments = {};
+            renderFilterChips();
+            await refreshRealtimeNow();
+            pollRemainSec = POLL_INTERVAL_SEC;
+        }
+
+        function shiftLiveTrainIndex(delta) {
+            if (liveTrainCandidates.length <= 1) return;
+            const nextIdx = selectedTrainIdx + delta;
+            if (nextIdx < 0 || nextIdx >= liveTrainCandidates.length) return;
+            selectedTrainIdx = nextIdx;
+            applySelectedTrainSnapshot();
+        }
+
+        function resetLiveTrainIndex() {
+            selectedTrainIdx = 0;
+            applySelectedTrainSnapshot();
+        }
+
+        function toggleSegmentStops(segIdx) {
+            expandedSegments[segIdx] = !expandedSegments[segIdx];
+            renderTimelineAndBar();
+        }
+
+        let refreshSeq = 0;
+        async function refreshRealtimeNow() {
+            const cand = candidateRoutes[selectedRouteIdx];
+            if (!cand) return;
+
+            const firstSeg = cand.segments[0];
+            const mySeq = ++refreshSeq;
+            const trains = await fetchStationLineTrains(firstSeg);
+            // 그사이 다른 경로를 검색·선택했다면 이 응답은 버린다
+            if (mySeq !== refreshSeq || cand !== candidateRoutes[selectedRouteIdx]) return;
+            liveTrainCandidates = trains;
+
+            if (selectedTrainIdx >= liveTrainCandidates.length) {
+                selectedTrainIdx = 0;
+            }
+            applySelectedTrainSnapshot();
+        }
+
+        function applySelectedTrainSnapshot() {
+            const cand = candidateRoutes[selectedRouteIdx];
+            if (!cand) return;
+            const firstSeg = cand.segments[0];
+            const col = LINE_COLORS[firstSeg.line] || { bg: '#334155', short: '전' };
+
+            document.getElementById('summarySection').classList.remove('hidden');
+
+            const badgeEl = document.getElementById('cardLineBadge');
+            badgeEl.innerText = firstSeg.line;
+            badgeEl.style.backgroundColor = col.bg;
+
+            const resetBtn = document.getElementById('resetNowBtn');
+            const candBadge = document.getElementById('trainCandidateBadge');
+
+            if (liveTrainCandidates.length > 0) {
+                const chosen = liveTrainCandidates[selectedTrainIdx];
+                activeTrainSummary = chosen;
+                activeBoardTargetMs = chosen.arrivalMs;
+                activeFinalTargetMs = activeBoardTargetMs + cand.totalTravelSec * 1000;
+
+                document.getElementById('cardTrainHeading').innerText = chosen.heading || firstSeg.directionText || '운행 중';
+                document.getElementById('liveTrainLocText').innerText = chosen.currentLoc;
+                document.getElementById('liveTrainMsgText').innerText = chosen.statusMsg;
+
+                candBadge.innerText = `실시간 ${selectedTrainIdx + 1}/${liveTrainCandidates.length}번째 열차`;
+                candBadge.className = 'text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full';
+                if (selectedTrainIdx > 0) resetBtn.classList.remove('hidden');
+                else resetBtn.classList.add('hidden');
+            } else {
+                activeTrainSummary = null;
+                activeBoardTargetMs = Date.now() + 180 * 1000;
+                activeFinalTargetMs = activeBoardTargetMs + cand.totalTravelSec * 1000;
+
+                document.getElementById('cardTrainHeading').innerText = firstSeg.directionText || `${firstSeg.line} 열차`;
+                document.getElementById('liveTrainLocText').innerText = '운행 열차 대기 중';
+                document.getElementById('liveTrainMsgText').innerText = lastApiErrorNote || '이 방향으로 오는 열차 정보가 없어요';
+
+                candBadge.innerText = lastApiErrorNote ? lastApiErrorNote : '접근 중인 실시간 열차 없음';
+                candBadge.className = 'text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full';
+                resetBtn.classList.add('hidden');
+            }
+
+            document.getElementById('totalDurationBig').innerText = formatDurationKorean(cand.totalTravelSec);
+            document.getElementById('summarySubText').innerText =
+                `이동·환승 약 ${Math.round(cand.totalTravelSec / 60)}분 · 환승 ${cand.transfers}회 · ${cand.stops}개 역`;
+
+            renderTimelineAndBar();
+            startSecondTicker();
+        }
+
+        function startSecondTicker() {
+            if (secTicker) clearInterval(secTicker);
+            const updateSecUI = () => {
+                const now = Date.now();
+                // 선택한 열차의 예상 도착 시각이 25초 이상 지났으면 새로 조회 (다음 열차로 넘어감)
+                if (activeTrainSummary && !document.hidden && now - activeBoardTargetMs > 25000 && !isPollingBusy && now - lastAutoRefreshMs > 20000) {
+                    lastAutoRefreshMs = now;
+                    stationTrainCache.clear();
+                    manualRefresh();
+                }
+                const boardRemainSec = Math.max(0, Math.floor((activeBoardTargetMs - now) / 1000));
+                const finalRemainSec = Math.max(0, Math.floor((activeFinalTargetMs - now) / 1000));
+
+                const boardDate = new Date(activeBoardTargetMs);
+                const finalDate = new Date(activeFinalTargetMs);
+
+                document.getElementById('headerDepartureText').innerText = `${formatClockHMS(boardDate)} 탑승 예정`;
+                document.getElementById('boardRemainSecText').innerText =
+                    boardRemainSec === 0 ? '지금 도착' : `${formatRemainMinSec(boardRemainSec)} 남음`;
+                document.getElementById('boardClockText').innerText = formatClockHMS(boardDate);
+
+                document.getElementById('finalArrivalClockText').innerText = formatClockHMS(finalDate);
+                document.getElementById('finalRemainSecText').innerText =
+                    finalRemainSec === 0 ? '도착 예정 시각' : `지금으로부터 ${formatRemainMinSec(finalRemainSec)}`;
+            };
+            updateSecUI();
+            secTicker = setInterval(updateSecUI, 1000);
+        }
+
+        function computeSegmentTimes() {
+            const cand = candidateRoutes[selectedRouteIdx];
+            if (!cand) return [];
+            let cursorMs = activeBoardTargetMs;
+            return cand.segments.map((seg, idx) => {
+                if (idx > 0) {
+                    const prevSeg = cand.segments[idx - 1];
+                    const walkSec = segmentTransferSec(prevSeg, seg);
+                    cursorMs += walkSec * 1000;
+                }
+                const boardMs = cursorMs;
+                const alightMs = boardMs + seg.timeSec * 1000;
+                cursorMs = alightMs;
+
+                const heading = (idx === 0 && activeTrainSummary && activeTrainSummary.heading)
+                    ? activeTrainSummary.heading
+                    : seg.directionText;
+
+                const nextSeg = cand.segments[idx + 1];
+                const walkAfterSec = nextSeg ? segmentTransferSec(seg, nextSeg) : 0;
+
+                return {
+                    segIdx: idx, seg: seg, boardDate: new Date(boardMs), alightDate: new Date(alightMs),
+                    heading: heading, walkAfterSec: walkAfterSec, walkAfterMin: Math.max(1, Math.round(walkAfterSec / 60))
+                };
+            });
+        }
+
+        function renderTimelineAndBar() {
+            const steps = computeSegmentTimes();
+            if (steps.length === 0) return;
+
+            const totalSec = Math.max(1, (steps[steps.length - 1].alightDate.getTime() - steps[0].boardDate.getTime()) / 1000);
+
+            let barHtml = `<div class="flex items-center w-full h-5 rounded-full overflow-hidden bg-slate-100 text-[10px] font-bold">`;
+            steps.forEach((st, idx) => {
+                const col = LINE_COLORS[st.seg.line] || { bg: '#64748b', short: '전' };
+                const widthPct = Math.max(16, Math.round((st.seg.timeSec / totalSec) * 100));
+                if (idx > 0) {
+                    const prevWalkMin = steps[idx - 1].walkAfterMin;
+                    barHtml += `<div class="h-full bg-slate-200 text-slate-600 flex items-center justify-center px-1.5 shrink-0">${prevWalkMin}분</div>`;
+                }
+                barHtml += `
+                    <div style="width: ${widthPct}%; background-color: ${col.bg};"
+                         class="h-full text-white flex items-center justify-between px-1.5 min-w-[44px]">
+                        <span class="w-3.5 h-3.5 rounded-full bg-white/25 flex items-center justify-center text-[9px] shrink-0">${col.short}</span>
+                        <span class="truncate ml-1">${st.seg.timeMin}분</span>
+                    </div>
+                `;
+            });
+            barHtml += `</div>`;
+
+            let labelHtml = `<div class="flex items-center justify-between text-[10px] text-slate-500 font-semibold mt-1 px-0.5">`;
+            steps.forEach((st) => {
+                const col = LINE_COLORS[st.seg.line] || { bg: '#64748b' };
+                labelHtml += `
+                    <div class="truncate">
+                        <div class="font-mono text-slate-400">${formatClockHM(st.boardDate)}</div>
+                        <div style="color: ${col.bg};" class="font-bold truncate">${st.seg.from}역</div>
+                    </div>
+                `;
+            });
+            const lastSt = steps[steps.length - 1];
+            labelHtml += `
+                <div class="text-right shrink-0">
+                    <div class="font-mono text-slate-400">${formatClockHM(lastSt.alightDate)}</div>
+                    <div class="font-bold text-slate-700">${lastSt.seg.to}역</div>
+                </div>
+            </div>`;
+            document.getElementById('segmentProgressBar').innerHTML = barHtml + labelHtml;
+
+            let html = '';
+            steps.forEach((st, idx) => {
+                const seg = st.seg;
+                const col = LINE_COLORS[seg.line] || { bg: '#64748b' };
+                const isLast = idx === steps.length - 1;
+                const isExpanded = !!expandedSegments[idx];
+                const midStations = seg.stations.slice(1, -1);
+
+                html += `
+                    <div class="flex gap-3">
+                        <div class="w-14 text-right shrink-0 pt-0.5">
+                            <span class="text-xs font-extrabold font-mono text-slate-800">${formatClockHM(st.boardDate)}</span>
+                        </div>
+                        <div class="flex flex-col items-center shrink-0">
+                            <div style="border-color: ${col.bg}; color: ${col.bg};"
+                                 class="w-6 h-6 rounded-full border-2 bg-white flex items-center justify-center text-[11px] font-black z-10">
+                                <i class="fa-solid fa-train-subway"></i>
+                            </div>
+                            <div style="background-color: ${col.bg};" class="w-1.5 flex-1 min-h-[72px] -my-0.5"></div>
+                        </div>
+                        <div class="flex-1 pb-4 min-w-0">
+                            <div class="flex items-center justify-between gap-2">
+                                <button type="button" onclick="openStationLiveModal(${idx})"
+                                        class="text-left text-sm font-extrabold flex items-center gap-1 hover:underline cursor-pointer truncate">
+                                    <span style="color: ${col.bg};">${seg.line}</span>
+                                    <span class="text-slate-900">${seg.from}역</span>
+                                    <i class="fa-solid fa-chevron-right text-[10px] text-slate-400"></i>
+                                </button>
+                                <button type="button" onclick="openStationLiveModal(${idx})"
+                                        class="px-2 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-emerald-700 text-[11px] font-bold hover:bg-emerald-100 cursor-pointer shrink-0">
+                                    실시간 위치
+                                </button>
+                            </div>
+                            <div class="text-xs text-slate-600 font-medium mt-1">${escapeHtml(st.heading)}</div>
+                            <div class="mt-2">
+                                <button type="button" onclick="toggleSegmentStops(${idx})"
+                                        class="text-xs text-slate-500 hover:text-slate-800 font-semibold flex items-center gap-1 cursor-pointer">
+                                    <span>${seg.stops}개 역 이동 · <strong>${seg.timeMin}분</strong></span>
+                                    <i class="fa-solid fa-chevron-${isExpanded ? 'up' : 'down'} text-[10px]"></i>
+                                </button>
+                                ${isExpanded && midStations.length > 0 ? `
+                                    <div class="mt-1.5 pl-2.5 border-l-2 border-slate-200 space-y-1 py-1">
+                                        ${midStations.map(ms => `<div class="text-[11px] text-slate-500">${ms}역</div>`).join('')}
+                                    </div>
+                                ` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                if (!isLast) {
+                    const nextSegInfo = steps[idx + 1].seg;
+                    const transferLabel = nextSegInfo.line !== seg.line
+                        ? `${seg.line} → ${nextSegInfo.line} 환승·대기`
+                        : `${nextSegInfo.directionText || nextSegInfo.line} 열차로 갈아타기·대기`;
+                    html += `
+                        <div class="flex gap-3">
+                            <div class="w-14 text-right shrink-0 pt-0.5">
+                                <span class="text-xs font-bold font-mono text-slate-500">${formatClockHM(st.alightDate)}</span>
+                            </div>
+                            <div class="flex flex-col items-center shrink-0">
+                                <div class="w-6 h-6 rounded-full border border-slate-300 bg-white text-slate-500 flex items-center justify-center text-[11px] z-10">
+                                    <i class="fa-solid fa-person-walking"></i>
+                                </div>
+                                <div class="w-0.5 flex-1 min-h-[40px] border-l-2 border-dotted border-slate-300 my-0.5"></div>
+                            </div>
+                            <div class="flex-1 pb-3">
+                                <div class="text-sm font-extrabold text-slate-900">${seg.to}역</div>
+                                <div class="text-xs text-slate-500 mt-0.5">
+                                    ${transferLabel} <strong class="text-slate-700">${formatWalkDurationText(st.walkAfterSec)}</strong>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    html += `
+                        <div class="flex gap-3">
+                            <div class="w-14 text-right shrink-0 pt-0.5">
+                                <span class="text-xs font-extrabold font-mono text-rose-600">${formatClockHM(st.alightDate)}</span>
+                            </div>
+                            <div class="flex flex-col items-center shrink-0">
+                                <div class="w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center text-[11px] z-10">
+                                    <i class="fa-solid fa-flag-checkered"></i>
+                                </div>
+                            </div>
+                            <div class="flex-1 pt-0.5">
+                                <div class="text-sm font-black text-slate-900">${seg.to}역 도착</div>
+                            </div>
+                        </div>
+                    `;
+                }
+            });
+
+            document.getElementById('timelineContainer').innerHTML = html;
+            renderDelayRisk(steps);
+        }
+
+        function renderDelayRisk(steps) {
+            const box = document.getElementById('delayRiskBox');
+            if (!box) return;
+            if (!DELAY_RISK) { box.classList.add('hidden'); return; }
+
+            let suggestBufferMin = 0;
+            const rows = steps.map(st => {
+                const seg = st.seg;
+                const col = LINE_COLORS[seg.line] || { bg: '#64748b' };
+                const risk = getDelayRisk(seg, st.boardDate);
+                const badge = `<span style="background-color:${col.bg}" class="px-1.5 py-0.5 rounded text-white text-[10px] font-bold shrink-0">${seg.line}</span>`;
+                if (!risk || risk.noData) {
+                    return `<div class="flex items-center gap-2">${badge}<span class="text-slate-400">지연 통계 없음 (서울교통공사 외 구간)</span></div>`;
+                }
+                const pct = Math.round(risk.rate * 100);
+                const dirLabel = DELAY_DIR_LABEL[risk.dirKey] || risk.dirKey;
+                const when = `${risk.daytype === 'weekend' ? '주말' : '평일'} ${DELAY_BAND_LABEL[risk.band]}`;
+                let level, tone;
+                if (risk.rate >= 0.5) { level = '자주 지연'; tone = 'text-amber-700 bg-amber-50 border-amber-200'; }
+                else if (risk.rate >= 0.2) { level = '가끔 지연'; tone = 'text-yellow-700 bg-yellow-50 border-yellow-200'; }
+                else { level = '지연 드묾'; tone = 'text-emerald-700 bg-emerald-50 border-emerald-200'; }
+                if (risk.rate >= 0.5) suggestBufferMin = Math.max(suggestBufferMin, Math.round(risk.median_min));
+                const detail = risk.days > 0
+                    ? `최근 1년 ${pct}%의 날에 5분+ 지연 · 보통 ${Math.round(risk.median_min)}분, 심하면 ${Math.round(risk.p90_min)}분`
+                    : '최근 1년 5분+ 지연 기록 없음';
+                return `
+                    <div class="flex items-start gap-2">
+                        ${badge}
+                        <div class="min-w-0">
+                            <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${tone}">${level}</span>
+                            <span class="text-slate-500 ml-1">${dirLabel} · ${when}</span>
+                            <div class="text-slate-600 mt-0.5">${detail}</div>
+                        </div>
+                    </div>`;
+            });
+
+            const tip = suggestBufferMin > 0
+                ? `<div class="mt-2 text-[11px] font-bold text-amber-700"><i class="fa-solid fa-triangle-exclamation mr-1"></i>이 시간대엔 약 ${suggestBufferMin}분 여유를 두는 걸 권장</div>`
+                : '';
+            box.innerHTML = `
+                <div class="mt-3 p-3 rounded-2xl border border-slate-200 bg-slate-50 text-xs space-y-2">
+                    <div class="text-[11px] font-extrabold text-slate-700">지연 가능성 <span class="font-medium text-slate-400">(서울교통공사 지연 기록 ${DELAY_META?.period ? DELAY_META.period.join(' ~ ') : ''})</span></div>
+                    ${rows.join('')}
+                    ${tip}
+                </div>`;
+            box.classList.remove('hidden');
+        }
+
+        async function openStationLiveModal(segIdx) {
+            const cand = candidateRoutes[selectedRouteIdx];
+            if (!cand || !cand.segments[segIdx]) return;
+            const seg = cand.segments[segIdx];
+            const col = LINE_COLORS[seg.line] || { bg: '#4338ca' };
+
+            const modal = document.getElementById('scheduleModal');
+            const badge = document.getElementById('modalLineBadge');
+            badge.innerText = seg.line;
+            badge.style.backgroundColor = col.bg;
+
+            document.getElementById('modalTitle').innerText = `${seg.from}역 실시간 열차`;
+            document.getElementById('modalSubtitle').innerText = `${seg.line} · ${seg.directionText || ''} 실시간 위치 및 남은 시간`;
+            document.getElementById('modalBody').innerHTML = `<div class="py-6 text-center text-slate-400">실시간 열차 위치 조회 중...</div>`;
+            modal.classList.remove('hidden');
+
+            const trains = await fetchStationLineTrains(seg);
+            const now = Date.now();
+
+            if (trains.length === 0) {
+                document.getElementById('modalBody').innerHTML =
+                    `<div class="py-6 text-center text-slate-400">${escapeHtml(lastApiErrorNote || '지금 이 방향으로 오는 열차 정보가 없어요')}</div>`;
+                return;
+            }
+
+            document.getElementById('modalBody').innerHTML = trains.map((tr, i) => {
+                const etaDate = new Date(tr.arrivalMs);
+                const remainSec = Math.max(0, Math.floor((tr.arrivalMs - now) / 1000));
+                return `
+                    <div class="flex items-center justify-between p-3 rounded-xl border ${i === 0 ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-200'}">
+                        <div class="min-w-0">
+                            <div class="font-bold text-slate-900 truncate">${escapeHtml(tr.heading)}</div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">위치: <strong>${escapeHtml(tr.currentLoc)}</strong> · ${escapeHtml(tr.statusMsg)}</div>
+                        </div>
+                        <div class="text-right shrink-0 ml-2">
+                            <div class="font-mono font-black text-sm text-indigo-700">${formatClockHMS(etaDate)}</div>
+                            <div class="font-mono font-bold text-[11px] text-emerald-700">${formatRemainMinSec(remainSec)} 남음</div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function closeScheduleModal() {
+            document.getElementById('scheduleModal').classList.add('hidden');
+        }
+
+        function closeModalOnBackdrop(e) {
+            if (e.target.id === 'scheduleModal') closeScheduleModal();
+        }
+
+        // 탭으로 돌아왔을 때 데이터가 오래됐으면 즉시 갱신
+        let hiddenSinceMs = null;
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) { hiddenSinceMs = Date.now(); return; }
+            if (hiddenSinceMs && Date.now() - hiddenSinceMs > 30000 && candidateRoutes.length > 0) manualRefresh();
+            hiddenSinceMs = null;
+        });
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            setupAutocomplete('startInput', 'startDropdown');
+            setupAutocomplete('destInput', 'destDropdown');
+            await Promise.all([loadSegmentTimes(), loadDelayRisk()]);
+            searchRoutesAndTrains();
+        });
+    </script>
+</body>
+</html>

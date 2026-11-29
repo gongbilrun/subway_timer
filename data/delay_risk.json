@@ -1,0 +1,541 @@
+{
+ "meta": {
+  "source": "서울교통공사 노선별 지연시간 정보",
+  "period": [
+   "2025-09-01",
+   "2026-08-31"
+  ],
+  "days": {
+   "weekday": 261,
+   "weekend": 104
+  },
+  "note": "지연이 기록된 날의 비율. 공휴일은 평일로 집계됨. 최대지연은 5분 단위."
+ },
+ "risk": {
+  "1호선|down|am|weekday": {
+   "days": 107,
+   "total": 261,
+   "rate": 0.41,
+   "median_min": 10,
+   "p90_min": 20
+  },
+  "1호선|down|day|weekday": {
+   "days": 15,
+   "total": 261,
+   "rate": 0.057,
+   "median_min": 10,
+   "p90_min": 30
+  },
+  "1호선|down|day|weekend": {
+   "days": 1,
+   "total": 104,
+   "rate": 0.01,
+   "median_min": 5,
+   "p90_min": 5
+  },
+  "1호선|down|pm|weekday": {
+   "days": 2,
+   "total": 261,
+   "rate": 0.008,
+   "median_min": 7.5,
+   "p90_min": 10
+  },
+  "1호선|up|am|weekday": {
+   "days": 104,
+   "total": 261,
+   "rate": 0.398,
+   "median_min": 10.0,
+   "p90_min": 20
+  },
+  "1호선|up|day|weekday": {
+   "days": 14,
+   "total": 261,
+   "rate": 0.054,
+   "median_min": 12.5,
+   "p90_min": 25
+  },
+  "1호선|up|day|weekend": {
+   "days": 1,
+   "total": 104,
+   "rate": 0.01,
+   "median_min": 30,
+   "p90_min": 30
+  },
+  "1호선|up|pm|weekday": {
+   "days": 1,
+   "total": 261,
+   "rate": 0.004,
+   "median_min": 15,
+   "p90_min": 15
+  },
+  "2호선|inner|am|weekday": {
+   "days": 115,
+   "total": 261,
+   "rate": 0.441,
+   "median_min": 5,
+   "p90_min": 10
+  },
+  "2호선|inner|am|weekend": {
+   "days": 1,
+   "total": 104,
+   "rate": 0.01,
+   "median_min": 5,
+   "p90_min": 5
+  },
+  "2호선|inner|day|weekday": {
+   "days": 32,
+   "total": 261,
+   "rate": 0.123,
+   "median_min": 10.0,
+   "p90_min": 15
+  },
+  "2호선|inner|day|weekend": {
+   "days": 4,
+   "total": 104,
+   "rate": 0.038,
+   "median_min": 5.0,
+   "p90_min": 15
+  },
+  "2호선|inner|pm|weekday": {
+   "days": 8,
+   "total": 261,
+   "rate": 0.031,
+   "median_min": 17.5,
+   "p90_min": 20
+  },
+  "2호선|outer|am|weekday": {
+   "days": 174,
+   "total": 261,
+   "rate": 0.667,
+   "median_min": 10.0,
+   "p90_min": 10
+  },
+  "2호선|outer|am|weekend": {
+   "days": 3,
+   "total": 104,
+   "rate": 0.029,
+   "median_min": 5,
+   "p90_min": 5
+  },
+  "2호선|outer|day|weekday": {
+   "days": 34,
+   "total": 261,
+   "rate": 0.13,
+   "median_min": 10.0,
+   "p90_min": 15
+  },
+  "2호선|outer|day|weekend": {
+   "days": 2,
+   "total": 104,
+   "rate": 0.019,
+   "median_min": 5.0,
+   "p90_min": 5
+  },
+  "2호선|outer|pm|weekday": {
+   "days": 7,
+   "total": 261,
+   "rate": 0.027,
+   "median_min": 15,
+   "p90_min": 15
+  },
+  "3호선|down|am|weekday": {
+   "days": 223,
+   "total": 261,
+   "rate": 0.854,
+   "median_min": 10,
+   "p90_min": 10
+  },
+  "3호선|down|am|weekend": {
+   "days": 14,
+   "total": 104,
+   "rate": 0.135,
+   "median_min": 5.0,
+   "p90_min": 10
+  },
+  "3호선|down|day|weekday": {
+   "days": 26,
+   "total": 261,
+   "rate": 0.1,
+   "median_min": 10.0,
+   "p90_min": 15
+  },
+  "3호선|down|day|weekend": {
+   "days": 3,
+   "total": 104,
+   "rate": 0.029,
+   "median_min": 10,
+   "p90_min": 10
+  },
+  "3호선|down|pm|weekday": {
+   "days": 3,
+   "total": 261,
+   "rate": 0.011,
+   "median_min": 5,
+   "p90_min": 10
+  },
+  "3호선|up|am|weekday": {
+   "days": 221,
+   "total": 261,
+   "rate": 0.847,
+   "median_min": 5,
+   "p90_min": 10
+  },
+  "3호선|up|am|weekend": {
+   "days": 13,
+   "total": 104,
+   "rate": 0.125,
+   "median_min": 5,
+   "p90_min": 5
+  },
+  "3호선|up|day|weekday": {
+   "days": 27,
+   "total": 261,
+   "rate": 0.103,
+   "median_min": 10,
+   "p90_min": 15
+  },
+  "3호선|up|day|weekend": {
+   "days": 3,
+   "total": 104,
+   "rate": 0.029,
+   "median_min": 10,
+   "p90_min": 20
+  },
+  "3호선|up|pm|weekday": {
+   "days": 3,
+   "total": 261,
+   "rate": 0.011,
+   "median_min": 5,
+   "p90_min": 10
+  },
+  "4호선|down|am|weekday": {
+   "days": 230,
+   "total": 261,
+   "rate": 0.881,
+   "median_min": 10.0,
+   "p90_min": 20
+  },
+  "4호선|down|am|weekend": {
+   "days": 17,
+   "total": 104,
+   "rate": 0.163,
+   "median_min": 5,
+   "p90_min": 10
+  },
+  "4호선|down|day|weekday": {
+   "days": 35,
+   "total": 261,
+   "rate": 0.134,
+   "median_min": 15,
+   "p90_min": 25
+  },
+  "4호선|down|day|weekend": {
+   "days": 4,
+   "total": 104,
+   "rate": 0.038,
+   "median_min": 10.0,
+   "p90_min": 25
+  },
+  "4호선|down|pm|weekday": {
+   "days": 6,
+   "total": 261,
+   "rate": 0.023,
+   "median_min": 12.5,
+   "p90_min": 25
+  },
+  "4호선|up|am|weekday": {
+   "days": 226,
+   "total": 261,
+   "rate": 0.866,
+   "median_min": 10.0,
+   "p90_min": 15
+  },
+  "4호선|up|am|weekend": {
+   "days": 16,
+   "total": 104,
+   "rate": 0.154,
+   "median_min": 5.0,
+   "p90_min": 10
+  },
+  "4호선|up|day|weekday": {
+   "days": 35,
+   "total": 261,
+   "rate": 0.134,
+   "median_min": 10,
+   "p90_min": 30
+  },
+  "4호선|up|day|weekend": {
+   "days": 4,
+   "total": 104,
+   "rate": 0.038,
+   "median_min": 10.0,
+   "p90_min": 10
+  },
+  "4호선|up|pm|weekday": {
+   "days": 6,
+   "total": 261,
+   "rate": 0.023,
+   "median_min": 12.5,
+   "p90_min": 20
+  },
+  "5호선|마천행|am|weekday": {
+   "days": 12,
+   "total": 261,
+   "rate": 0.046,
+   "median_min": 10.0,
+   "p90_min": 20
+  },
+  "5호선|마천행|day|weekday": {
+   "days": 11,
+   "total": 261,
+   "rate": 0.042,
+   "median_min": 10,
+   "p90_min": 20
+  },
+  "5호선|마천행|pm|weekday": {
+   "days": 2,
+   "total": 261,
+   "rate": 0.008,
+   "median_min": 15.0,
+   "p90_min": 20
+  },
+  "5호선|방화행|am|weekday": {
+   "days": 30,
+   "total": 261,
+   "rate": 0.115,
+   "median_min": 10.0,
+   "p90_min": 15
+  },
+  "5호선|방화행|day|weekday": {
+   "days": 15,
+   "total": 261,
+   "rate": 0.057,
+   "median_min": 10,
+   "p90_min": 15
+  },
+  "5호선|방화행|day|weekend": {
+   "days": 2,
+   "total": 104,
+   "rate": 0.019,
+   "median_min": 7.5,
+   "p90_min": 10
+  },
+  "5호선|방화행|pm|weekday": {
+   "days": 2,
+   "total": 261,
+   "rate": 0.008,
+   "median_min": 10.0,
+   "p90_min": 15
+  },
+  "5호선|상일동행|am|weekday": {
+   "days": 15,
+   "total": 261,
+   "rate": 0.057,
+   "median_min": 10,
+   "p90_min": 20
+  },
+  "5호선|상일동행|day|weekday": {
+   "days": 16,
+   "total": 261,
+   "rate": 0.061,
+   "median_min": 10.0,
+   "p90_min": 20
+  },
+  "5호선|상일동행|pm|weekday": {
+   "days": 1,
+   "total": 261,
+   "rate": 0.004,
+   "median_min": 15,
+   "p90_min": 15
+  },
+  "6호선|봉화산행|am|weekday": {
+   "days": 9,
+   "total": 261,
+   "rate": 0.034,
+   "median_min": 10,
+   "p90_min": 10
+  },
+  "6호선|봉화산행|am|weekend": {
+   "days": 1,
+   "total": 104,
+   "rate": 0.01,
+   "median_min": 10,
+   "p90_min": 10
+  },
+  "6호선|봉화산행|day|weekday": {
+   "days": 6,
+   "total": 261,
+   "rate": 0.023,
+   "median_min": 10.0,
+   "p90_min": 15
+  },
+  "6호선|봉화산행|pm|weekday": {
+   "days": 1,
+   "total": 261,
+   "rate": 0.004,
+   "median_min": 10,
+   "p90_min": 10
+  },
+  "6호선|응암순환행|am|weekday": {
+   "days": 7,
+   "total": 261,
+   "rate": 0.027,
+   "median_min": 10,
+   "p90_min": 10
+  },
+  "6호선|응암순환행|day|weekday": {
+   "days": 4,
+   "total": 261,
+   "rate": 0.015,
+   "median_min": 10.0,
+   "p90_min": 10
+  },
+  "7호선|부천구청행|am|weekday": {
+   "days": 37,
+   "total": 261,
+   "rate": 0.142,
+   "median_min": 10,
+   "p90_min": 15
+  },
+  "7호선|부천구청행|am|weekend": {
+   "days": 3,
+   "total": 104,
+   "rate": 0.029,
+   "median_min": 5,
+   "p90_min": 20
+  },
+  "7호선|부천구청행|day|weekday": {
+   "days": 23,
+   "total": 261,
+   "rate": 0.088,
+   "median_min": 10,
+   "p90_min": 20
+  },
+  "7호선|부천구청행|day|weekend": {
+   "days": 1,
+   "total": 104,
+   "rate": 0.01,
+   "median_min": 20,
+   "p90_min": 20
+  },
+  "7호선|부천구청행|pm|weekday": {
+   "days": 3,
+   "total": 261,
+   "rate": 0.011,
+   "median_min": 30,
+   "p90_min": 30
+  },
+  "7호선|온수행|am|weekday": {
+   "days": 18,
+   "total": 261,
+   "rate": 0.069,
+   "median_min": 10.0,
+   "p90_min": 10
+  },
+  "7호선|온수행|day|weekday": {
+   "days": 10,
+   "total": 261,
+   "rate": 0.038,
+   "median_min": 10.0,
+   "p90_min": 15
+  },
+  "7호선|온수행|pm|weekday": {
+   "days": 2,
+   "total": 261,
+   "rate": 0.008,
+   "median_min": 15.0,
+   "p90_min": 20
+  },
+  "7호선|장암행|am|weekday": {
+   "days": 33,
+   "total": 261,
+   "rate": 0.126,
+   "median_min": 10,
+   "p90_min": 10
+  },
+  "7호선|장암행|am|weekend": {
+   "days": 4,
+   "total": 104,
+   "rate": 0.038,
+   "median_min": 15.0,
+   "p90_min": 30
+  },
+  "7호선|장암행|day|weekday": {
+   "days": 17,
+   "total": 261,
+   "rate": 0.065,
+   "median_min": 10,
+   "p90_min": 15
+  },
+  "7호선|장암행|day|weekend": {
+   "days": 1,
+   "total": 104,
+   "rate": 0.01,
+   "median_min": 20,
+   "p90_min": 20
+  },
+  "7호선|장암행|pm|weekday": {
+   "days": 3,
+   "total": 261,
+   "rate": 0.011,
+   "median_min": 20,
+   "p90_min": 30
+  },
+  "8호선|모란행|am|weekday": {
+   "days": 8,
+   "total": 261,
+   "rate": 0.031,
+   "median_min": 10.0,
+   "p90_min": 10
+  },
+  "8호선|모란행|day|weekday": {
+   "days": 4,
+   "total": 261,
+   "rate": 0.015,
+   "median_min": 10.0,
+   "p90_min": 20
+  },
+  "8호선|모란행|pm|weekday": {
+   "days": 1,
+   "total": 261,
+   "rate": 0.004,
+   "median_min": 20,
+   "p90_min": 20
+  },
+  "8호선|암사행|am|weekday": {
+   "days": 8,
+   "total": 261,
+   "rate": 0.031,
+   "median_min": 10.0,
+   "p90_min": 20
+  },
+  "8호선|암사행|day|weekday": {
+   "days": 3,
+   "total": 261,
+   "rate": 0.011,
+   "median_min": 10,
+   "p90_min": 10
+  },
+  "8호선|암사행|pm|weekday": {
+   "days": 1,
+   "total": 261,
+   "rate": 0.004,
+   "median_min": 20,
+   "p90_min": 20
+  },
+  "9호선|down|day|weekday": {
+   "days": 1,
+   "total": 261,
+   "rate": 0.004,
+   "median_min": 15,
+   "p90_min": 15
+  },
+  "9호선|up|day|weekday": {
+   "days": 1,
+   "total": 261,
+   "rate": 0.004,
+   "median_min": 15,
+   "p90_min": 15
+  }
+ }
+}
