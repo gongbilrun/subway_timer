@@ -860,6 +860,10 @@
                 return 120;
             }
 
+            // API가 'N분 M초 후' 형태의 남은 시간을 주면 그 값을 우선 사용 (운영기관 시스템 산출값, 급행 반영)
+            const apiSec = parseInt(train.barvlDt, 10);
+            if (/\d+\s*분(\s*\d+\s*초)?\s*후|\d+\s*초\s*후/.test(msg) && !isNaN(apiSec) && apiSec > 0) return apiSec;
+
             const stopMatch = msg.match(/\[(\d+)\]\s*번째\s*전역/);
             let stopsAway = stopMatch ? Math.max(1, parseInt(stopMatch[1], 10)) : null;
 
@@ -1005,6 +1009,26 @@
             finally { clearTimeout(timer); }
         }
 
+        // 탑승역을 이미 떠났거나(출발) 위치가 탑승역보다 진행 방향 앞쪽이면 탈 수 없는 열차
+        function hasTrainPassed(train, seg) {
+            const msg = train.arvlMsg2 || '';
+            const cd = String(train.arvlCd || '').trim();
+            const startClean = normalizeStationName(seg.from).replace(/\(.*?\)/g, '');
+            const locRaw = (train.arvlMsg3 || '').replace(/역$/, '').trim();
+            const locNorm = normalizeStationName(locRaw.replace(/\(.*?\)/g, ''));
+            if (cd === '2' && (locNorm === normalizeStationName(seg.from) || msg.includes(`${startClean}`))) return true;
+            if (/^\S+\s*출발$/.test(msg) && msg.replace(/\(.*?\)/g, '').startsWith(startClean)) return true;
+
+            const route = ROUTES[seg.route];
+            if (!route || route.circular || route.oneWay || !locRaw) return false;
+            const fIdx = routeIndexOf(seg.route, seg.from);
+            const tIdx = routeIndexOf(seg.route, seg.to);
+            const lIdx = routeIndexOf(seg.route, locRaw);
+            if (fIdx === -1 || tIdx === -1 || lIdx === -1 || fIdx === tIdx) return false;
+            const dir = tIdx > fIdx ? 1 : -1;
+            return (lIdx - fIdx) * dir > 0;
+        }
+
         async function fetchStationLineTrains(seg) {
             lastApiErrorNote = '';
             const stationName = seg.from;
@@ -1057,7 +1081,7 @@
 
                 const allRaw = data.realtimeArrivalList || [];
                 const allSupported = allRaw.filter(t => resolveApiLineName(t) === targetLine);
-                const matched = allSupported.filter(t => isTrainMatchingDirection(t, seg));
+                const matched = allSupported.filter(t => isTrainMatchingDirection(t, seg) && !hasTrainPassed(t, seg));
 
                 const mapped = matched.map(t => {
                     const arrivalMs = computeTrainArrivalMs(t, stationName, targetLine);
